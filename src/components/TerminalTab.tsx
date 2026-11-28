@@ -93,6 +93,10 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
 
   // Track keyboard height via visualViewport so extra key bar stays visible right above soft keyboard
   const [keyboardOffset, setKeyboardOffset] = useState(0);
+  // True while the native copy layer is up (long-press selection); freezes layout.
+  const selectingRef = useRef(false);
+  const pendingLayoutRef = useRef(false);
+  const relayoutRef = useRef<() => void>(() => undefined);
 
   // Track line index where last Enter command was submitted for "Copy last output"
   const lastCommandLineRef = useRef<number | null>(null);
@@ -133,6 +137,13 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
   const fitTerminal = useCallback(() => {
     const fit = fitAddonRef.current;
     if (!fit) return;
+    // Don't reflow the terminal while a long-press selection is in progress:
+    // the keyboard closing mid-selection used to resize it and make the
+    // selection jump around. Catch up once the selection is done.
+    if (selectingRef.current) {
+      pendingLayoutRef.current = true;
+      return;
+    }
     try {
       fit.fit();
       sendResizeFrame();
@@ -384,6 +395,10 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
   // Handle orientation change & mobile visualViewport (soft keyboard opening/closing)
   useEffect(() => {
     const handleViewport = () => {
+      if (selectingRef.current) {
+        pendingLayoutRef.current = true;
+        return;
+      }
       const vv = window.visualViewport;
       if (vv) {
         const diff = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
@@ -392,6 +407,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       window.setTimeout(fitTerminal, 60);
     };
 
+    relayoutRef.current = handleViewport;
     window.addEventListener('resize', handleViewport);
     window.addEventListener('orientationchange', handleViewport);
     window.visualViewport?.addEventListener('resize', handleViewport);
@@ -528,6 +544,11 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       if (layerHasSelection()) window.getSelection()?.removeAllRanges();
       layer.style.display = 'none';
       layer.replaceChildren();
+      selectingRef.current = false;
+      if (pendingLayoutRef.current) {
+        pendingLayoutRef.current = false;
+        relayoutRef.current(); // apply keyboard/size changes that happened meanwhile
+      }
     };
 
     const grid = () => {
@@ -586,6 +607,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
         rows.push(div);
       }
       layer.replaceChildren(...rows);
+      selectingRef.current = true;
     };
 
     const onTouchStart = (e: TouchEvent) => {
