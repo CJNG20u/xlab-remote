@@ -491,148 +491,149 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
     }
   };
 
-  // ---- Finger text selection right inside the terminal -------------------
-  // Long-press selects the word under your finger; keep dragging to extend.
-  // Then tap the floating Copy button. A short tap clears the selection.
+  // ---- Touch: Android's own long-press select / copy / paste + swipe scroll ----
+  // * Long-press on text  -> Android native selection (handles + Copy menu).
+  //   The terminal normally hijacks long-press for its hidden input (which is
+  //   why only "Paste" showed), so we stop that when there's text under the finger.
+  // * Long-press on empty space -> Android "Paste" into the shell.
+  // * Swipe up/down -> scroll the terminal with momentum.
+  // * Double-tap word selection is disabled.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const st = {
-      timer: null as number | null,
-      selecting: false,
       startX: 0,
       startY: 0,
-      anchor: null as { col: number; row: number } | null,
-      wordEnd: null as { col: number; row: number } | null,
-      scrollTimer: null as number | null,
-      lastY: 0,
+      startT: 0,
+      prevY: 0,
+      lastT: 0,
+      vel: 0,
+      acc: 0,
+      scrolling: false,
+      momentum: null as number | null,
     };
 
-    const cellAt = (clientX: number, clientY: number) => {
+    const textUnderPoint = (x: number, y: number): boolean => {
+      const doc = document as Document & {
+        caretRangeFromPoint?: (x: number, y: number) => Range | null;
+      };
+      const range = doc.caretRangeFromPoint?.(x, y);
+      const node = range?.startContainer;
+      if (!node || node.nodeType !== Node.TEXT_NODE) return false;
+      if (!el.querySelector('.xterm-rows')?.contains(node)) return false;
+      const text = node.textContent ?? '';
+      const i = range!.startOffset;
+      return /\S/.test(text.charAt(i) || text.charAt(i - 1));
+    };
+
+    const cellHeight = () => {
       const term = termRef.current;
       const screen = el.querySelector('.xterm-screen') as HTMLElement | null;
-      if (!term || !screen) return null;
-      const r = screen.getBoundingClientRect();
-      const cw = r.width / term.cols;
-      const ch = r.height / term.rows;
-      const col = Math.max(0, Math.min(term.cols - 1, Math.floor((clientX - r.left) / cw)));
-      const vrow = Math.max(0, Math.min(term.rows - 1, Math.floor((clientY - r.top) / ch)));
-      return { col, row: term.buffer.active.viewportY + vrow, rect: r };
+      if (!term || !screen) return 18;
+      return screen.getBoundingClientRect().height / term.rows || 18;
     };
-
-    const selectRange = (a: { col: number; row: number }, b: { col: number; row: number }) => {
+    const scrollBy = (px: number) => {
       const term = termRef.current;
       if (!term) return;
-      let s1 = a;
-      let s2 = b;
-      if (s2.row < s1.row || (s2.row === s1.row && s2.col < s1.col)) [s1, s2] = [s2, s1];
-      const length = (s2.row - s1.row) * term.cols + (s2.col - s1.col) + 1;
-      term.select(s1.col, s1.row, Math.max(1, length));
+      st.acc += px;
+      const ch = cellHeight();
+      const lines = Math.trunc(st.acc / ch);
+      if (lines !== 0) {
+        st.acc -= lines * ch;
+        term.scrollLines(lines);
+      }
     };
-
-    const wordBounds = (col: number, row: number) => {
-      const term = termRef.current;
-      const line = term?.buffer.active.getLine(row)?.translateToString(false) ?? '';
-      const isWord = (c: string | undefined) => !!c && !/\s/.test(c);
-      if (!isWord(line[col])) return { start: { col, row }, end: { col, row } };
-      let a = col;
-      let b = col;
-      while (a > 0 && isWord(line[a - 1])) a -= 1;
-      while (b < line.length - 1 && isWord(line[b + 1])) b += 1;
-      return { start: { col: a, row }, end: { col: b, row } };
-    };
-
-    const stopAutoScroll = () => {
-      if (st.scrollTimer !== null) {
-        window.clearInterval(st.scrollTimer);
-        st.scrollTimer = null;
+    const stopMomentum = () => {
+      if (st.momentum !== null) {
+        window.cancelAnimationFrame(st.momentum);
+        st.momentum = null;
       }
     };
 
     const onStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) {
-        if (st.timer !== null) window.clearTimeout(st.timer);
-        st.timer = null;
-        return;
-      }
+      stopMomentum();
       const t = e.touches[0];
+      if (!t || e.touches.length > 1) return;
       st.startX = t.clientX;
       st.startY = t.clientY;
-      st.lastY = t.clientY;
-      st.selecting = false;
-      if (st.timer !== null) window.clearTimeout(st.timer);
-      st.timer = window.setTimeout(() => {
-        st.timer = null;
-        const c = cellAt(st.startX, st.startY);
-        if (!c) return;
-        const w = wordBounds(c.col, c.row);
-        st.anchor = w.start;
-        st.wordEnd = w.end;
-        st.selecting = true;
-        selectRange(w.start, w.end);
-        triggerHaptic(18);
-      }, 450);
+      st.prevY = t.clientY;
+      st.startT = performance.now();
+      st.lastT = st.startT;
+      st.scrolling = false;
+      st.vel = 0;
+      st.acc = 0;
     };
 
     const onMove = (e: TouchEvent) => {
       const t = e.touches[0];
-      if (!t) return;
-      st.lastY = t.clientY;
-      if (!st.selecting) {
-        if (Math.abs(t.clientX - st.startX) > 10 || Math.abs(t.clientY - st.startY) > 10) {
-          if (st.timer !== null) window.clearTimeout(st.timer);
-          st.timer = null;
-        }
-        return;
+      if (!t || e.touches.length > 1) return; // pinch = font size, handled elsewhere
+      // A finger that rested first is selecting text natively: leave it alone.
+      const held = performance.now() - st.startT > 400;
+      const hasNativeSel = !!window.getSelection()?.toString();
+      if (!st.scrolling) {
+        if (held || hasNativeSel) return;
+        if (Math.abs(t.clientY - st.startY) < 8) return;
+        st.scrolling = true;
       }
-      e.preventDefault(); // don't scroll while selecting
+      e.preventDefault();
       e.stopPropagation();
-      const c = cellAt(t.clientX, t.clientY);
-      if (!c || !st.anchor) return;
-      const forward = c.row > st.anchor.row || (c.row === st.anchor.row && c.col >= st.anchor.col);
-      selectRange(forward ? st.anchor : (st.wordEnd ?? st.anchor), c);
-      // auto-scroll when dragging past the top or bottom edge
-      const edge = 28;
-      if (t.clientY < c.rect.top + edge || t.clientY > c.rect.bottom - edge) {
-        if (st.scrollTimer === null) {
-          st.scrollTimer = window.setInterval(() => {
-            const term = termRef.current;
-            if (!term) return;
-            const up = st.lastY < c.rect.top + edge;
-            term.scrollLines(up ? -1 : 1);
-          }, 80);
-        }
-      } else {
-        stopAutoScroll();
-      }
+      const now = performance.now();
+      const dy = st.prevY - t.clientY; // finger up = newer output
+      st.prevY = t.clientY;
+      const dt = Math.max(1, now - st.lastT);
+      st.lastT = now;
+      st.vel = 0.8 * (dy / dt) + 0.2 * st.vel;
+      scrollBy(dy);
     };
 
     const onEnd = (e: TouchEvent) => {
-      if (st.timer !== null) {
-        window.clearTimeout(st.timer);
-        st.timer = null;
-        // plain tap: clear any old selection
-        const moved = Math.abs((e.changedTouches[0]?.clientX ?? st.startX) - st.startX) > 10;
-        if (!moved && termRef.current?.hasSelection()) termRef.current.clearSelection();
+      if (!st.scrolling) return;
+      st.scrolling = false;
+      e.preventDefault(); // a swipe shouldn't pop up the keyboard
+      let v = st.vel;
+      let last = performance.now();
+      const step = (now: number) => {
+        const dt = now - last;
+        last = now;
+        v *= Math.pow(0.995, dt);
+        if (Math.abs(v) < 0.02) {
+          st.momentum = null;
+          return;
+        }
+        scrollBy(v * dt);
+        st.momentum = window.requestAnimationFrame(step);
+      };
+      if (Math.abs(v) > 0.15) st.momentum = window.requestAnimationFrame(step);
+    };
+
+    // Long-press on text: keep the terminal from turning it into "Paste".
+    const onContextMenu = (e: MouseEvent) => {
+      if (textUnderPoint(e.clientX, e.clientY)) {
+        e.stopImmediatePropagation(); // browser does native selection + Copy menu
       }
-      stopAutoScroll();
-      if (st.selecting) {
-        e.preventDefault(); // keep the keyboard from popping up
-        st.selecting = false;
-      }
+      // otherwise the terminal moves its input under the finger -> Android "Paste"
+    };
+
+    // Disable the terminal's double-tap / triple-tap word & line selection.
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.detail > 1) e.stopImmediatePropagation();
     };
 
     el.addEventListener('touchstart', onStart, { passive: true, capture: true });
     el.addEventListener('touchmove', onMove, { passive: false, capture: true });
     el.addEventListener('touchend', onEnd, { passive: false, capture: true });
     el.addEventListener('touchcancel', onEnd, { passive: false, capture: true });
+    el.addEventListener('contextmenu', onContextMenu, { capture: true });
+    el.addEventListener('mousedown', onMouseDown, { capture: true });
     return () => {
-      el.removeEventListener('touchstart', onStart, { capture: true } as EventListenerOptions);
-      el.removeEventListener('touchmove', onMove, { capture: true } as EventListenerOptions);
-      el.removeEventListener('touchend', onEnd, { capture: true } as EventListenerOptions);
-      el.removeEventListener('touchcancel', onEnd, { capture: true } as EventListenerOptions);
-      stopAutoScroll();
-      if (st.timer !== null) window.clearTimeout(st.timer);
+      const cap = { capture: true } as EventListenerOptions;
+      el.removeEventListener('touchstart', onStart, cap);
+      el.removeEventListener('touchmove', onMove, cap);
+      el.removeEventListener('touchend', onEnd, cap);
+      el.removeEventListener('touchcancel', onEnd, cap);
+      el.removeEventListener('contextmenu', onContextMenu, cap);
+      el.removeEventListener('mousedown', onMouseDown, cap);
+      stopMomentum();
     };
   }, []);
 
