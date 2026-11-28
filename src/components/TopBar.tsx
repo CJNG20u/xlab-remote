@@ -19,7 +19,7 @@ const STATE_CONFIG: Record<
     textClass: 'text-emerald-400',
   },
   reconnecting: {
-    dotClass: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]',
+    dotClass: 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.65)] animate-pulse',
     label: 'Reconnecting',
     textClass: 'text-amber-400',
   },
@@ -54,11 +54,10 @@ export function TopBar({
             onReconnect();
           }}
           title="Tap to reconnect"
-          className="min-h-[40px] px-2.5 flex items-center gap-2 rounded-xl hover:bg-white/[0.05] active:scale-[0.97] transition whitespace-nowrap shrink-0"
+          className="min-w-[40px] min-h-[40px] px-2.5 flex items-center justify-center rounded-xl hover:bg-white/[0.05] active:scale-[0.97] transition whitespace-nowrap shrink-0"
           aria-label={`Connection status: ${cfg.label}. Tap to reconnect`}
         >
-          <span className={`w-2 h-2 rounded-full shrink-0 ${cfg.dotClass}`} aria-hidden="true" />
-          <span className={`text-xs font-medium ${cfg.textClass}`}>{cfg.label}</span>
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${cfg.dotClass}`} aria-hidden="true" />
         </button>
 
         <button
