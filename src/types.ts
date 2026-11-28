@@ -1,4 +1,4 @@
-export type TabId = 'remote' | 'input' | 'files' | 'terminal';
+export type TabId = 'remote' | 'input' | 'store' | 'files' | 'terminal';
 
 export type ConnectionState = 'connected' | 'reconnecting' | 'offline';
 

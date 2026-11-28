@@ -37,6 +37,8 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
+import store
+
 try:
     from evdev import UInput
     from evdev import ecodes as E
@@ -87,12 +89,16 @@ REMOTE_KEYS = {
     "right": "KEY_RIGHT",
     "enter": "KEY_ENTER",
     "back": env("XLAB_KEY_BACK", "KEY_ESC"),
-    "home": env("XLAB_KEY_HOME", "KEY_LEFTMETA"),
-    "menu": env("XLAB_KEY_MENU", "KEY_COMPOSE"),
+    # Menu opens the Bigscreen side panel (Home / Search / Tasks / Settings)
+    "menu": env("XLAB_MENU_KEY", "KEY_LEFTMETA"),
     "esc": "KEY_ESC",
     "tab": "KEY_TAB",
     "backspace": "KEY_BACKSPACE",
 }
+
+# Home button: "show_desktop" = minimise everything and go to the Bigscreen
+# home screen with your apps; or a key name / combo like "meta+d".
+HOME_ACTION = env("XLAB_HOME_ACTION", "show_desktop")
 
 # Keys pressed in the focused window when no media player (MPRIS) is playing.
 # Use key names or combos like "ctrl+right"; empty = send the media key.
@@ -447,10 +453,31 @@ async def mpris_players() -> list[tuple[str, str]]:
     return players
 
 
+async def show_desktop(vi: "VirtualInput") -> None:
+    """Go to the home screen: KWin's Show Desktop (minimises all windows)."""
+    # Always *show* (not toggle) so pressing Home twice stays on the home screen.
+    code, _ = await run(
+        ["dbus-send", "--session", "--print-reply", "--type=method_call", "--dest=org.kde.KWin",
+         "/KWin", "org.kde.KWin.showDesktop", "boolean:true"]
+    )
+    if code == 0:
+        return
+    code, _ = await run(
+        [
+            "dbus-send", "--session", "--print-reply", "--type=method_call", "--dest=org.kde.kglobalaccel",
+            "/component/kwin", "org.kde.kglobalaccel.Component.invokeShortcut",
+            "string:Show Desktop",
+        ]
+    )
+    if code != 0 and vi.ok:  # default shortcut Meta+D
+        vi.tap(E.KEY_D, [E.KEY_LEFTMETA])
+
+
 async def window_minimize(vi: VirtualInput) -> None:
     code, _ = await run(
         [
-            "dbus-send", "--session", "--type=method_call", "--dest=org.kde.kglobalaccel",
+            "dbus-send", "--session", "--print-reply", "--type=method_call",
+            "--dest=org.kde.kglobalaccel",
             "/component/kwin", "org.kde.kglobalaccel.Component.invokeShortcut",
             "string:Window Minimize",
         ]
@@ -498,7 +525,12 @@ class Control:
         if t not in ("power",):
             await self.wake_screen()
 
-        if t == "key":
+        if t == "key" and msg.get("key") == "home":
+            if HOME_ACTION == "show_desktop":
+                await show_desktop(vi)
+            else:
+                vi.combo([k for k in HOME_ACTION.split("+") if k])
+        elif t == "key":
             code = key_code(str(msg.get("key", "")))
             if code is not None:
                 vi.tap(code)
@@ -1193,6 +1225,7 @@ def build_app() -> web.Application:
     app.router.add_get("/api/update", update_get_h)
     app.router.add_post("/api/update", update_post_h)
     app.router.add_post("/api/update/auto", update_auto_h)
+    store.setup(app, spawn_detached)
     app.router.add_get("/{tail:.*}", spa)
 
     async def start_bg(app: web.Application) -> None:
