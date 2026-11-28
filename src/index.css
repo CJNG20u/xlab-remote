@@ -79,3 +79,16 @@
 .xterm-wrapper .xterm-viewport {
   overscroll-behavior: contain;
 }
+
+/* Let Android select terminal text natively (long-press -> handles + Copy) */
+.xterm-wrapper .xterm,
+.xterm-wrapper .xterm-screen,
+.xterm-wrapper .xterm-rows,
+.xterm-wrapper .xterm-rows * {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default;
+}
+.xterm-wrapper .xterm-rows ::selection {
+  background: rgba(79, 142, 247, 0.45);
+}
