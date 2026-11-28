@@ -21,7 +21,7 @@ if [[ ! -w "$INSTALL_DIR" ]]; then
 fi
 
 step "Installing packages"
-sudo dnf install -y python3-aiohttp python3-evdev wl-clipboard tmux playerctl nodejs npm
+sudo dnf install -y python3-aiohttp python3-evdev wl-clipboard tmux playerctl flatpak nodejs npm
 
 step "Allowing virtual keyboard/mouse (uinput)"
 sudo install -m 0644 "$INSTALL_DIR/server/60-xlab-remote-uinput.rules" /etc/udev/rules.d/60-xlab-remote-uinput.rules

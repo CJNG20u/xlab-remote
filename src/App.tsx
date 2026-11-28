@@ -4,6 +4,7 @@ import { FilesTab } from './components/FilesTab';
 import { InputTab } from './components/InputTab';
 import { RemoteTab } from './components/RemoteTab';
 import { SettingsSheet } from './components/SettingsSheet';
+import { StoreTab } from './components/StoreTab';
 import { TerminalTab } from './components/TerminalTab';
 import { TopBar } from './components/TopBar';
 import { useControlSocket } from './hooks/useControlSocket';
@@ -64,6 +65,8 @@ export default function App() {
             onUpdateSettings={handleUpdateSettings}
           />
         )}
+
+        {activeTab === 'store' && <StoreTab backendUrl={settings.backendUrl} />}
 
         {activeTab === 'files' && <FilesTab backendUrl={settings.backendUrl} />}
 

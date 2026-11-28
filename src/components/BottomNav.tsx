@@ -1,4 +1,4 @@
-import { Folder, Gamepad2, MousePointer2, Terminal } from 'lucide-react';
+import { Folder, Gamepad2, MousePointer2, ShoppingBag, Terminal } from 'lucide-react';
 import type { TabId } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 
@@ -10,6 +10,7 @@ interface BottomNavProps {
 const TABS: { id: TabId; label: string; icon: typeof Gamepad2 }[] = [
   { id: 'remote', label: 'Remote', icon: Gamepad2 },
   { id: 'input', label: 'Input', icon: MousePointer2 },
+  { id: 'store', label: 'Store', icon: ShoppingBag },
   { id: 'files', label: 'Files', icon: Folder },
   { id: 'terminal', label: 'Terminal', icon: Terminal },
 ];
@@ -20,7 +21,7 @@ export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
       aria-label="Primary navigation"
       className="shrink-0 z-40 bg-[#0D0F14]/95 backdrop-blur-md border-t border-white/[0.07] pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="max-w-3xl mx-auto grid grid-cols-4 h-16">
+      <div className="max-w-3xl mx-auto grid grid-cols-5 h-16">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -38,7 +39,7 @@ export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
               }`}
             >
               <div
-                className={`px-3.5 py-1 rounded-full transition-colors ${
+                className={`px-3 py-1 rounded-full transition-colors ${
                   isActive ? 'bg-[#4F8EF7]/15' : 'bg-transparent'
                 }`}
               >

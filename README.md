@@ -12,6 +12,7 @@ KDE Connect works, but as a TV remote it's dated and patchy: no proper D-pad, no
 
 - **Remote**: circular D-pad (OK = Enter), Back / Home / Menu, Minimize and Close app, volume, media keys, now-playing card, and power (Screen off, Sleep, Restart, Shut down).
 - **Input**: laptop-style touchpad gestures (tap, double tap, drag-and-drop, right click, two-finger scroll, pinch zoom, three-finger swipes), gyroscope air mouse, live keyboard, shortcut chips and two-way clipboard.
+- **Store**: browse, search, install, update, uninstall and open Flathub apps on the TV: Stremio, Kodi, Plex, Jellyfin, Steam, Heroic, RetroArch, emulators, Moonlight, Spotify and more. Apps install for your user, so no password is needed.
 - **Files**: browse, upload, download, rename, delete, and open files on the TV.
 - **Terminal**: a real shell on the HTPC that keeps running when your phone disconnects (tmux under the hood), with Android copy and paste.
 
@@ -40,7 +41,7 @@ cd /opt/xlab-remote
 
 The installer:
 
-- installs `python3-aiohttp python3-evdev wl-clipboard tmux playerctl nodejs npm`
+- installs `python3-aiohttp python3-evdev wl-clipboard tmux playerctl flatpak nodejs npm`
 - allows the virtual keyboard/mouse (`/dev/uinput` udev rule, adds you to the `input` group)
 - creates `.env` from `.env.example`
 - builds the front end into `dist/`
@@ -75,7 +76,9 @@ Edit `/opt/xlab-remote/.env`, then `systemctl --user restart xlab-remote`:
 | `XLAB_SHOW_HIDDEN` | `false` | Show dotfiles |
 | `XLAB_MOUSE_SPEED` | `1.0` | Pointer speed multiplier |
 | `XLAB_SCROLL_UNIT` | `30` | Scroll step (120 = one wheel notch) |
-| `XLAB_KEY_BACK` / `HOME` / `MENU` | `KEY_ESC` / `KEY_LEFTMETA` / `KEY_COMPOSE` | Keys sent by those remote buttons |
+| `XLAB_KEY_BACK` | `KEY_ESC` | Key sent by Back |
+| `XLAB_HOME_ACTION` | `show_desktop` | Home: go to the home screen with your apps (or a key/combo like `meta+d`) |
+| `XLAB_MENU_KEY` | `KEY_LEFTMETA` | Menu: opens the Bigscreen side panel |
 
 ### Update
 
