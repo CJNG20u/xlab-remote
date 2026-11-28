@@ -205,10 +205,10 @@ def key_code(name: str) -> int | None:
     if E is None:
         return None
     n = name.strip()
-    if n.lower() in _COMBO_ALIASES:
-        n = _COMBO_ALIASES[n.lower()]
-    elif n.lower() in REMOTE_KEYS:
+    if n.lower() in REMOTE_KEYS:
         n = REMOTE_KEYS[n.lower()]
+    elif n.lower() in _COMBO_ALIASES:
+        n = _COMBO_ALIASES[n.lower()]
     if not n.upper().startswith("KEY_"):
         n = "KEY_" + n
     return getattr(E, n.upper(), None)
@@ -453,9 +453,43 @@ async def mpris_players() -> list[tuple[str, str]]:
     return players
 
 
+KWIN_MINIMIZE_SCRIPT = BASE_DIR / "kwin" / "minimize_all.js"
+
+
+def _dbus(dest: str, path: str, method: str, *args: str) -> list[str]:
+    return ["dbus-send", "--session", "--print-reply", "--type=method_call",
+            f"--dest={dest}", path, method, *args]
+
+
+async def kwin_minimize_all() -> bool:
+    """Run a tiny KWin script that minimises every app window."""
+    name = "xlab-remote-home"
+    await run(_dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript",
+                    f"string:{name}"))
+    code, out = await run(_dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript",
+                                f"string:{KWIN_MINIMIZE_SCRIPT}", f"string:{name}"))
+    m = re.search(r"int32\s+(-?\d+)", out)
+    if code != 0 or not m or int(m.group(1)) < 0:
+        log.warning("kwin loadScript failed (code %s): %s", code, out.strip()[:200])
+        return False
+    sid = m.group(1)
+    ok = False
+    for path in (f"/Scripting/Script{sid}", f"/{sid}"):  # KWin 6, KWin 5
+        rc, _ = await run(_dbus("org.kde.KWin", path, "org.kde.kwin.Script.run"))
+        if rc == 0:
+            ok = True
+            break
+    await asyncio.sleep(0.2)
+    await run(_dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript",
+                    f"string:{name}"))
+    return ok
+
+
 async def show_desktop(vi: "VirtualInput") -> None:
-    """Go to the home screen: KWin's Show Desktop (minimises all windows)."""
-    # Always *show* (not toggle) so pressing Home twice stays on the home screen.
+    """Go to the home screen with your apps by minimising every window."""
+    if await kwin_minimize_all():
+        return
+    log.info("home: KWin script failed, trying showDesktop")
     code, _ = await run(
         ["dbus-send", "--session", "--print-reply", "--type=method_call", "--dest=org.kde.KWin",
          "/KWin", "org.kde.KWin.showDesktop", "boolean:true"]
