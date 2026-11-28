@@ -138,6 +138,19 @@ apps().forEach(function (w) {
 callDBus("org.xlab.Remote", "/", "org.xlab.Remote", "Report", "__TOKEN__", "ok");
 """
 
+JS_ACTIVE = r"""
+const w = active;
+if (w && w.normalWindow) {
+    if ("__ACTION__" === "maximize") {
+        const full = w.maximizeMode === 3;
+        w.setMaximize(!full, !full);
+    } else if ("__ACTION__" === "fullscreen") {
+        w.fullScreen = !w.fullScreen;
+    }
+}
+callDBus("org.xlab.Remote", "/", "org.xlab.Remote", "Report", "__TOKEN__", w ? "ok" : "none");
+"""
+
 JS_CLOSE_ALL = r"""
 apps().forEach(function (w) { w.closeWindow(); });
 callDBus("org.xlab.Remote", "/", "org.xlab.Remote", "Report", "__TOKEN__", "ok");
@@ -201,6 +214,13 @@ async def run_kwin(body: str, env: dict, wait: bool = True, **subs: str) -> str 
     finally:
         _waiters.pop(token, None)
         path.unlink(missing_ok=True)
+
+
+async def active_window(action: str, env: dict) -> bool:
+    """Toggle maximize / fullscreen on the app that's on screen."""
+    if action not in ("maximize", "fullscreen") or not _bridge_ok:
+        return False
+    return (await run_kwin(JS_ACTIVE, env, action=action)) is not None
 
 
 # --------------------------------------------------------------------------

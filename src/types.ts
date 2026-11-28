@@ -38,7 +38,7 @@ export type ControlOutgoingMessage =
   | { type: 'zoom'; direction: 'in' | 'out' }
   | { type: 'media'; action: 'playpause' | 'next' | 'previous' }
   | { type: 'volume'; action: 'up' | 'down' | 'mute' }
-  | { type: 'window'; action: 'close' | 'minimize' }
+  | { type: 'window'; action: 'close' | 'minimize' | 'maximize' | 'fullscreen' }
   | { type: 'power'; action: 'screen_off' | 'sleep' | 'restart' | 'shutdown' };
 
 export interface FileEntry {

@@ -6,6 +6,8 @@ import {
   ChevronUp,
   Disc3,
   Layers,
+  Maximize,
+  Square,
   Home,
   Menu,
   Minus,
@@ -333,7 +335,7 @@ export function RemoteTab({ sendMessage, status, backendUrl }: RemoteTabProps) {
             </button>
           </div>
 
-          {/* Window Row: Minimize, Open apps & Close App */}
+          {/* Window size row: Minimize, Maximize, Full screen */}
           <div className="grid grid-cols-3 gap-2.5">
             <button
               type="button"
@@ -346,6 +348,34 @@ export function RemoteTab({ sendMessage, status, backendUrl }: RemoteTabProps) {
               <Minus className="w-5 h-5 text-[#9AA3B5]" />
               <span>Minimize</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(14);
+                sendMessage({ type: 'window', action: 'maximize' });
+              }}
+              className="remote-key min-h-[56px] px-2 rounded-2xl bg-[#14171E] border border-white/[0.07] hover:bg-[#1B1F29] flex items-center justify-center gap-2 text-sm font-medium text-[#D8DEE9]"
+            >
+              <Square className="w-[18px] h-[18px] text-[#9AA3B5]" />
+              <span>Maximize</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(14);
+                sendMessage({ type: 'window', action: 'fullscreen' });
+              }}
+              className="remote-key min-h-[56px] px-2 rounded-2xl bg-[#14171E] border border-white/[0.07] hover:bg-[#1B1F29] flex items-center justify-center gap-2 text-sm font-medium text-[#D8DEE9]"
+            >
+              <Maximize className="w-[18px] h-[18px] text-[#9AA3B5]" />
+              <span>Full</span>
+            </button>
+          </div>
+
+          {/* Open apps & Close App */}
+          <div className="grid grid-cols-2 gap-2.5">
 
             <button
               type="button"
