@@ -1,32 +1,107 @@
+<p align="center">
+  <img src="public/icon.svg" width="120" alt="xlab-remote logo">
+</p>
+
 # xlab-remote
 
-Mobile-first HTPC TV remote PWA for Linux (Fedora KDE + Plasma Bigscreen).
+A sleek phone remote for a Linux HTPC running Fedora KDE with Plasma Bigscreen. It's an installable web app (PWA) with a round D-pad remote, a touchpad and gyro air mouse, keyboard and clipboard sync, a file browser, and a live terminal on the HTPC.
 
-## Features
+## Why xlab-remote?
 
-- **Remote**: Circular D-pad with swipe & long-press repeat, OK (Enter), Back/Home/Menu, Minimize/Close app, Volume/Mute, Now Playing card, Media playback controls, and Power menu with confirmation.
-- **Input**: Laptop-style multi-touch Touchpad (pointer acceleration, tap/double-tap, click-and-drag, long-press/2-finger right-click, 2-finger momentum scroll, pinch-to-zoom, 3-finger middle-click & swipes, gesture cheat sheet) and gyroscope Air Mouse (`DeviceMotionEvent` with Hold-to-move, Always-on, clicks, and scroll strip), plus live keyboard, shortcut chips, and TV clipboard sync.
-- **Files**: Home-folder file browser with breadcrumbs, sorted folders/files, file-type icons, upload with progress bar, new folder, open on TV, download, rename, and delete.
-- **Terminal**: Live persistent `xterm.js` shell (`10,000` line scrollback) over WebSocket with auto-reconnect, Android clipboard paste (bracketed paste + fallback input), plain-text selection overlay, copy last output, sticky-modifier extra key bar, pinch-to-zoom font sizing, and local command snippets.
+KDE Connect works, but as a TV remote it's dated and patchy: no proper D-pad, no clean media/volume layout and an old-looking theme. xlab-remote is built for the couch:
 
-## Configuration
+- **Remote**: circular D-pad (OK = Enter), Back / Home / Menu, Minimize and Close app, volume, media keys, now-playing card, and power (Screen off, Sleep, Restart, Shut down).
+- **Input**: laptop-style touchpad gestures (tap, double tap, drag-and-drop, right click, two-finger scroll, pinch zoom, three-finger swipes), gyroscope air mouse, live keyboard, shortcut chips and two-way clipboard.
+- **Files**: browse, upload, download, rename, delete, and open files on the TV.
+- **Terminal**: a real shell on the HTPC that keeps running when your phone disconnects (tmux under the hood), with Android copy and paste.
 
-The default backend URL is defined in `src/config.ts`:
+## How it works
 
-```ts
-export const DEFAULT_BACKEND_URL = '';
+```
+Phone (PWA) ──HTTPS──> Caddy (mTLS) ──HTTP──> HTPC :8765  xlab-remote backend
+                                                ├─ /ws/control   virtual keyboard + mouse (uinput)
+                                                ├─ /api/clipboard  wl-clipboard
+                                                ├─ /api/files/*    file browser
+                                                ├─ /ws/terminal    tmux shell sessions
+                                                └─ /               built front end (dist/)
 ```
 
-By default, all REST (`/api/*`) and WebSocket (`/ws/*`) requests use relative same-origin URLs so the app works seamlessly behind a Caddy reverse proxy. You can override the backend URL anytime from the Settings sheet.
+The backend runs directly on the HTPC (not Docker) as a systemd **user** service inside your Plasma session, because typing, clipboard and power actions on Wayland need the real desktop session.
 
-## Development & Build
+## How to install
+
+On the HTPC (Fedora KDE / Plasma Bigscreen), as your normal desktop user:
+
+```bash
+sudo git clone https://github.com/CJNG20u/xlab-remote /opt/xlab-remote
+cd /opt/xlab-remote
+./install.sh
+```
+
+The installer:
+
+- installs `python3-aiohttp python3-evdev wl-clipboard tmux playerctl nodejs npm`
+- allows the virtual keyboard/mouse (`/dev/uinput` udev rule, adds you to the `input` group)
+- creates `.env` from `.env.example`
+- builds the front end into `dist/`
+- opens port 8765 in firewalld
+- installs and starts the `xlab-remote` user service
+
+If it says you were added to the `input` group, log out and back in once.
+
+Check it's healthy: `http://<htpc-ip>:8765/api/health`
+
+### Caddy
+
+HTTPS is required for the air mouse and clipboard on the phone, so put it behind Caddy:
+
+```caddy
+remote.example.com {
+    reverse_proxy <htpc-ip>:8765
+}
+```
+
+WebSockets pass through `reverse_proxy` automatically. Then open the address on your phone and choose **Add to Home screen**.
+
+### Settings
+
+Edit `/opt/xlab-remote/.env`, then `systemctl --user restart xlab-remote`:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `XLAB_PORT` | `8765` | Backend port |
+| `XLAB_ALLOW_FROM` | loopback + LAN ranges | IPs/CIDRs allowed to connect. Set to your Caddy host to lock it down |
+| `XLAB_FILES_ROOT` | `/` | Highest folder the file browser can reach |
+| `XLAB_SHOW_HIDDEN` | `false` | Show dotfiles |
+| `XLAB_MOUSE_SPEED` | `1.0` | Pointer speed multiplier |
+| `XLAB_SCROLL_UNIT` | `30` | Scroll step (120 = one wheel notch) |
+| `XLAB_KEY_BACK` / `HOME` / `MENU` | `KEY_ESC` / `KEY_LEFTMETA` / `KEY_COMPOSE` | Keys sent by those remote buttons |
+
+### Update
+
+```bash
+cd /opt/xlab-remote && ./update.sh
+```
+
+### Logs
+
+```bash
+journalctl --user -u xlab-remote -f
+```
+
+## How to uninstall
+
+```bash
+cd /opt/xlab-remote && ./uninstall.sh
+sudo rm -rf /opt/xlab-remote
+```
+
+## Development
 
 ```bash
 npm install
-npm run dev
-npm run build
+npm run backend   # backend on :8765
+npm run dev       # front end on :3000, proxies /api and /ws to the backend
 ```
 
-### Build Output
-
-Production static files (HTML, JS, CSS, PWA manifest, service worker, and icons) are emitted to the **`dist/`** folder (`dist/`). Serve `dist/` directly from Caddy or any static file server alongside your backend `/api/*` and `/ws/*` routes.
+Production build output goes to `dist/`, which the backend serves.

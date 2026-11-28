@@ -1,0 +1,3 @@
+# Let the logged-in desktop user (and the input group) create virtual
+# keyboard/mouse devices for xlab-remote.
+KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input", TAG+="uaccess", OPTIONS+="static_node=uinput"

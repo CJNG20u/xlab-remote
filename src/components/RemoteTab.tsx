@@ -8,6 +8,7 @@ import {
   Home,
   Menu,
   Minus,
+  MonitorOff,
   Moon,
   Play,
   Power,
@@ -29,7 +30,7 @@ interface RemoteTabProps {
 }
 
 type Direction = 'up' | 'down' | 'left' | 'right';
-type PowerAction = 'sleep' | 'restart' | 'shutdown';
+type PowerAction = 'screen_off' | 'sleep' | 'restart' | 'shutdown';
 
 const POWER_OPTIONS: {
   action: PowerAction;
@@ -38,6 +39,12 @@ const POWER_OPTIONS: {
   icon: typeof Moon;
   danger?: boolean;
 }[] = [
+  {
+    action: 'screen_off',
+    label: 'Screen off',
+    description: 'Blank the display; any remote press wakes it',
+    icon: MonitorOff,
+  },
   {
     action: 'sleep',
     label: 'Sleep',
