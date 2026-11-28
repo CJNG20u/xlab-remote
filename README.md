@@ -79,6 +79,10 @@ Edit `/opt/xlab-remote/.env`, then `systemctl --user restart xlab-remote`:
 
 ### Update
 
+From your phone: **Settings → Updates → Update now**. With **Auto-update** on (the default), the HTPC checks GitHub every 10 minutes and installs anything new pushed to `main` by itself. The app reloads when it's done.
+
+Or by hand on the HTPC:
+
 ```bash
 cd /opt/xlab-remote && ./update.sh
 ```
