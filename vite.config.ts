@@ -115,6 +115,11 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // `npm run dev` talks to a local backend (npm run backend).
+      proxy: {
+        '/api': 'http://127.0.0.1:8765',
+        '/ws': { target: 'ws://127.0.0.1:8765', ws: true },
+      },
     },
   };
 });

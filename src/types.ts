@@ -39,7 +39,7 @@ export type ControlOutgoingMessage =
   | { type: 'media'; action: 'playpause' | 'next' | 'previous' }
   | { type: 'volume'; action: 'up' | 'down' | 'mute' }
   | { type: 'window'; action: 'close' | 'minimize' }
-  | { type: 'power'; action: 'sleep' | 'restart' | 'shutdown' };
+  | { type: 'power'; action: 'screen_off' | 'sleep' | 'restart' | 'shutdown' };
 
 export interface FileEntry {
   name: string;
