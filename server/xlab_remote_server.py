@@ -521,6 +521,20 @@ async def window_minimize(vi: VirtualInput) -> None:
         vi.tap(E.KEY_PAGEDOWN, [E.KEY_LEFTMETA])
 
 
+async def window_toggle(vi: VirtualInput, action: str) -> None:
+    """Maximize or full-screen the app on screen (press again to undo)."""
+    if await windows.active_window(action, session_env()):
+        return
+    shortcut = {"maximize": "Window Maximize", "fullscreen": "Window Fullscreen"}[action]
+    code, _ = await run(
+        ["dbus-send", "--session", "--print-reply", "--type=method_call",
+         "--dest=org.kde.kglobalaccel", "/component/kwin",
+         "org.kde.kglobalaccel.Component.invokeShortcut", f"string:{shortcut}"]
+    )
+    if code != 0 and vi.ok and action == "maximize":  # Plasma default Meta+PgUp
+        vi.tap(E.KEY_PAGEUP, [E.KEY_LEFTMETA])
+
+
 async def power(action: str) -> None:
     if action == "screen_off":
         if (await run(["kscreen-doctor", "--dpms", "off"]))[0] != 0:
@@ -602,6 +616,8 @@ class Control:
                 vi.tap(E.KEY_F4, [E.KEY_LEFTALT])
             elif msg.get("action") == "minimize":
                 await window_minimize(vi)
+            elif msg.get("action") in ("maximize", "fullscreen"):
+                await window_toggle(vi, str(msg.get("action")))
         elif t == "power":
             action = str(msg.get("action"))
             log.info("power action: %s", action)

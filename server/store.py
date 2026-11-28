@@ -262,6 +262,12 @@ class Jobs:
             try:
                 ok, msg = await self._exec(job)
                 job["state"] = "done" if ok else "failed"
+                if ok and job["action"] in ("install", "uninstall"):
+                    # Let Plasma/Bigscreen see the new app without logging out
+                    for tool in ("kbuildsycoca6", "kbuildsycoca5"):
+                        if shutil.which(tool):
+                            await _run([tool], timeout=60)
+                            break
                 job["message"] = msg
                 job["progress"] = 100 if ok else job["progress"]
             except Exception as exc:
