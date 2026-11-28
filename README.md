@@ -41,7 +41,7 @@ cd /opt/xlab-remote
 
 The installer:
 
-- installs `python3-aiohttp python3-evdev wl-clipboard tmux playerctl flatpak nodejs npm`
+- installs `python3-aiohttp python3-evdev wl-clipboard tmux playerctl flatpak python3-dbus python3-gobject nodejs npm`
 - allows the virtual keyboard/mouse (`/dev/uinput` udev rule, adds you to the `input` group)
 - creates `.env` from `.env.example`
 - builds the front end into `dist/`

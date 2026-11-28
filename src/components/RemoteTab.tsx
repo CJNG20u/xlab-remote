@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ChevronUp,
   Disc3,
+  Layers,
   Home,
   Menu,
   Minus,
@@ -23,10 +24,12 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ControlOutgoingMessage, RemoteKeyName, ServerStatus } from '../types';
 import { triggerHaptic } from '../utils/haptics';
+import { RecentsSheet } from './RecentsSheet';
 
 interface RemoteTabProps {
   sendMessage: (msg: ControlOutgoingMessage) => boolean;
   status: ServerStatus;
+  backendUrl: string;
 }
 
 type Direction = 'up' | 'down' | 'left' | 'right';
@@ -66,7 +69,8 @@ const POWER_OPTIONS: {
   },
 ];
 
-export function RemoteTab({ sendMessage, status }: RemoteTabProps) {
+export function RemoteTab({ sendMessage, status, backendUrl }: RemoteTabProps) {
+  const [recentsOpen, setRecentsOpen] = useState(false);
   const [activeDir, setActiveDir] = useState<Direction | 'ok' | null>(null);
   const [powerOpen, setPowerOpen] = useState(false);
   const [confirmPower, setConfirmPower] = useState<PowerAction | null>(null);
@@ -329,15 +333,15 @@ export function RemoteTab({ sendMessage, status }: RemoteTabProps) {
             </button>
           </div>
 
-          {/* Window Row: Minimize & Close App */}
-          <div className="grid grid-cols-2 gap-2.5">
+          {/* Window Row: Minimize, Open apps & Close App */}
+          <div className="grid grid-cols-3 gap-2.5">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic(14);
                 sendMessage({ type: 'window', action: 'minimize' });
               }}
-              className="remote-key min-h-[56px] px-4 rounded-2xl bg-[#14171E] border border-white/[0.07] hover:bg-[#1B1F29] flex items-center justify-center gap-2.5 text-sm font-medium text-[#D8DEE9]"
+              className="remote-key min-h-[56px] px-2 rounded-2xl bg-[#14171E] border border-white/[0.07] hover:bg-[#1B1F29] flex items-center justify-center gap-2 text-sm font-medium text-[#D8DEE9]"
             >
               <Minus className="w-5 h-5 text-[#9AA3B5]" />
               <span>Minimize</span>
@@ -346,13 +350,25 @@ export function RemoteTab({ sendMessage, status }: RemoteTabProps) {
             <button
               type="button"
               onClick={() => {
+                triggerHaptic(14);
+                setRecentsOpen(true);
+              }}
+              className="remote-key min-h-[56px] px-2 rounded-2xl bg-[#141A26] border border-[#4F8EF7]/25 hover:bg-[#1A2233] flex items-center justify-center gap-2 text-sm font-medium text-[#BFD4FA]"
+            >
+              <Layers className="w-5 h-5 text-[#4F8EF7]" />
+              <span>Apps</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 triggerHaptic(18);
                 sendMessage({ type: 'window', action: 'close' });
               }}
-              className="remote-key min-h-[56px] px-4 rounded-2xl bg-[#1A1519] border border-rose-500/20 hover:bg-[#241A20] flex items-center justify-center gap-2.5 text-sm font-medium text-rose-300"
+              className="remote-key min-h-[56px] px-2 rounded-2xl bg-[#1A1519] border border-rose-500/20 hover:bg-[#241A20] flex items-center justify-center gap-2 text-sm font-medium text-rose-300"
             >
               <X className="w-5 h-5 text-rose-400" />
-              <span>Close app</span>
+              <span>Close</span>
             </button>
           </div>
 
@@ -597,6 +613,9 @@ export function RemoteTab({ sendMessage, status }: RemoteTabProps) {
             )}
           </div>
         </div>
+      )}
+      {recentsOpen && (
+        <RecentsSheet backendUrl={backendUrl} onClose={() => setRecentsOpen(false)} />
       )}
     </div>
   );

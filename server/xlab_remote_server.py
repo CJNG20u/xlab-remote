@@ -38,6 +38,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 import store
+import windows
 
 try:
     from evdev import UInput
@@ -1260,6 +1261,7 @@ def build_app() -> web.Application:
     app.router.add_post("/api/update", update_post_h)
     app.router.add_post("/api/update/auto", update_auto_h)
     store.setup(app, spawn_detached)
+    windows.setup(app, session_env)
     app.router.add_get("/{tail:.*}", spa)
 
     async def start_bg(app: web.Application) -> None:

@@ -55,7 +55,7 @@ export default function App() {
 
       <main className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
         {activeTab === 'remote' && (
-          <RemoteTab sendMessage={sendMessage} status={status} />
+          <RemoteTab sendMessage={sendMessage} status={status} backendUrl={settings.backendUrl} />
         )}
 
         {activeTab === 'input' && (
