@@ -37,6 +37,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
+import bigscreen
 import store
 import windows
 
@@ -1345,6 +1346,8 @@ def build_app() -> web.Application:
     async def start_bg(app: web.Application) -> None:
         app["status_task"] = asyncio.create_task(control.status_loop())
         app["update_task"] = asyncio.create_task(auto_update_loop())
+        bigscreen.setup(session_env)
+        app["bigscreen_task"] = asyncio.create_task(bigscreen.startup())
 
     async def stop_bg(app: web.Application) -> None:
         app["status_task"].cancel()
