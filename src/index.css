@@ -80,15 +80,22 @@
   overscroll-behavior: contain;
 }
 
-/* Let Android select terminal text natively (long-press -> handles + Copy) */
-.xterm-wrapper .xterm,
-.xterm-wrapper .xterm-screen,
-.xterm-wrapper .xterm-rows,
-.xterm-wrapper .xterm-rows * {
-  -webkit-user-select: text !important;
-  user-select: text !important;
+/* Native long-press copy layer for the terminal (see TerminalTab) */
+.xr-select-layer {
+  color: transparent;
+  background: transparent;
+  white-space: pre;
+  overflow: hidden;
+  -webkit-user-select: text;
+  user-select: text;
   -webkit-touch-callout: default;
+  font-variant-ligatures: none;
+  font-kerning: none;
 }
-.xterm-wrapper .xterm-rows ::selection {
-  background: rgba(79, 142, 247, 0.45);
+.xr-select-layer > div {
+  overflow: hidden;
+}
+.xr-select-layer ::selection {
+  background-color: rgba(79, 142, 247, 0.45);
+  color: transparent;
 }

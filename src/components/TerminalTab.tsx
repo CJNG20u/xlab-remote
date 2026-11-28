@@ -83,6 +83,9 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
   const [confirmNewSession, setConfirmNewSession] = useState(false);
   const [selectOverlayText, setSelectOverlayText] = useState<string | null>(null);
   const selectScrollRef = useRef<HTMLDivElement | null>(null);
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const pasteCatcherRef = useRef<HTMLTextAreaElement | null>(null);
+  const selectLayerRef = useRef<HTMLDivElement | null>(null);
   const [pasteFallbackOpen, setPasteFallbackOpen] = useState(false);
   const [pasteFallbackText, setPasteFallbackText] = useState('');
   const [snippetsOpen, setSnippetsOpen] = useState(false);
@@ -102,6 +105,8 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       setToast((cur) => (cur === msg ? null : cur));
     }, 2000);
   }, []);
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   const sendRawToShell = useCallback((text: string) => {
     const ws = wsRef.current;
@@ -491,174 +496,302 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
     }
   };
 
-  // ---- Touch: Android's own long-press select / copy / paste + swipe scroll ----
-  // * Long-press on text  -> Android native selection (handles + Copy menu).
-  //   The terminal normally hijacks long-press for its hidden input (which is
-  //   why only "Paste" showed), so we stop that when there's text under the finger.
-  // * Long-press on empty space -> Android "Paste" into the shell.
-  // * Swipe up/down -> scroll the terminal with momentum.
-  // * Double-tap word selection is disabled.
+  // ---- Touch: phone-native copy / paste (same approach as xlab-bash) ---------
+  //  - finger on text: a transparent, cell-aligned text copy of the screen is
+  //    placed under it, so Android's long-press selects real text with its own
+  //    handles, magnifier and Copy / Select all menu
+  //  - finger on an empty spot: an invisible text field is placed under it, so
+  //    Android shows its own "Paste" menu
+  // Both are placed on touchstart, before the browser decides what the
+  // long-press hits, and removed again after a plain tap or scroll.
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const st = {
-      startX: 0,
-      startY: 0,
-      startT: 0,
-      prevY: 0,
-      lastT: 0,
-      vel: 0,
-      acc: 0,
-      scrolling: false,
-      momentum: null as number | null,
-      lastTouch: 0,
-      moved: false,
+    const container = containerRef.current;
+    const pane = paneRef.current;
+    const catcher = pasteCatcherRef.current;
+    const layer = selectLayerRef.current;
+    if (!container || !pane || !catcher || !layer) return;
+
+    let fingerDown = false;
+    let touchStartedAt = 0;
+    const measureCanvas = document.createElement('canvas');
+
+    const hideCatcher = () => {
+      catcher.style.display = 'none';
+      catcher.value = '';
+    };
+    const layerHasSelection = () => {
+      const sel = window.getSelection();
+      return Boolean(sel && !sel.isCollapsed && sel.anchorNode && layer.contains(sel.anchorNode));
+    };
+    const hideLayer = () => {
+      if (layer.style.display === 'none') return;
+      if (layerHasSelection()) window.getSelection()?.removeAllRanges();
+      layer.style.display = 'none';
+      layer.replaceChildren();
     };
 
-    const textUnderPoint = (x: number, y: number): boolean => {
-      const doc = document as Document & {
-        caretRangeFromPoint?: (x: number, y: number) => Range | null;
-      };
-      const range = doc.caretRangeFromPoint?.(x, y);
-      const node = range?.startContainer;
-      if (!node || node.nodeType !== Node.TEXT_NODE) return false;
-      if (!el.querySelector('.xterm-rows')?.contains(node)) return false;
-      const text = node.textContent ?? '';
-      const i = range!.startOffset;
-      return /\S/.test(text.charAt(i) || text.charAt(i - 1));
-    };
-
-    const cellHeight = () => {
+    const grid = () => {
       const term = termRef.current;
-      const screen = el.querySelector('.xterm-screen') as HTMLElement | null;
-      if (!term || !screen) return 18;
-      return screen.getBoundingClientRect().height / term.rows || 18;
+      const screen = container.querySelector('.xterm-screen') as HTMLElement | null;
+      if (!term || !screen) return null;
+      const rect = screen.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      return { term, rect, cellW: rect.width / term.cols, cellH: rect.height / term.rows };
     };
+
+    const isBlankAt = (clientX: number, clientY: number): boolean => {
+      const g = grid();
+      if (!g) return false;
+      const row = Math.floor((clientY - g.rect.top) / g.cellH);
+      const col = Math.floor((clientX - g.rect.left) / g.cellW);
+      if (row < 0 || col < 0 || row >= g.term.rows || col >= g.term.cols) return true;
+      const line = g.term.buffer.active.getLine(g.term.buffer.active.viewportY + row);
+      return (line?.getCell(col)?.getChars() ?? '').trim() === '';
+    };
+
+    const showLayer = () => {
+      const g = grid();
+      if (!g) return;
+      const { term, rect, cellW, cellH } = g;
+      const p = pane.getBoundingClientRect();
+      const fontSize = term.options.fontSize ?? 14;
+      const fontFamily = term.options.fontFamily ?? 'monospace';
+      const fontWeight = String(term.options.fontWeight ?? 'normal');
+      const ctx = measureCanvas.getContext('2d');
+      let charW = cellW;
+      if (ctx) {
+        ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+        charW = ctx.measureText('W'.repeat(40)).width / 40;
+      }
+      Object.assign(layer.style, {
+        display: 'block',
+        left: `${rect.left - p.left}px`,
+        top: `${rect.top - p.top}px`,
+        width: `${rect.width}px`,
+        height: `${rect.height}px`,
+        fontFamily,
+        fontSize: `${fontSize}px`,
+        fontWeight,
+        letterSpacing: `${cellW - charW}px`,
+        lineHeight: `${cellH}px`,
+      });
+      const buf = term.buffer.active;
+      const rows: HTMLDivElement[] = [];
+      for (let y = 0; y < term.rows; y++) {
+        const line = buf.getLine(buf.viewportY + y);
+        const div = document.createElement('div');
+        div.style.height = `${cellH}px`;
+        div.textContent = line ? line.translateToString(false) : '';
+        if (line?.isWrapped) div.dataset.wrapped = '1';
+        rows.push(div);
+      }
+      layer.replaceChildren(...rows);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      fingerDown = true;
+      touchStartedAt = Date.now();
+      if (e.touches.length !== 1) {
+        if (document.activeElement !== catcher) hideCatcher();
+        hideLayer();
+        return;
+      }
+      const t = e.touches[0];
+      const p = pane.getBoundingClientRect();
+      if (isBlankAt(t.clientX, t.clientY)) {
+        hideLayer();
+        catcher.style.left = `${t.clientX - p.left - 28}px`;
+        catcher.style.top = `${t.clientY - p.top - 28}px`;
+        catcher.style.display = 'block';
+      } else {
+        if (document.activeElement !== catcher) hideCatcher();
+        showLayer();
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length > 0) return;
+      fingerDown = false;
+      const wasTap = Date.now() - touchStartedAt < 450;
+      if (wasTap) {
+        if (document.activeElement !== catcher) hideCatcher();
+        if (!layerHasSelection()) hideLayer();
+        return;
+      }
+      window.setTimeout(() => {
+        if (!layerHasSelection()) hideLayer();
+      }, 0);
+    };
+
+    const onSelectionChange = () => {
+      if (!fingerDown && layer.style.display !== 'none' && !layerHasSelection()) hideLayer();
+    };
+
+    // Copy: wrapped rows join back into one line, trailing padding is trimmed
+    const onCopy = (e: ClipboardEvent) => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return;
+      const range = sel.getRangeAt(0);
+      const rowEls = Array.from(layer.children) as HTMLElement[];
+      const parts: string[] = [];
+      let any = false;
+      rowEls.forEach((row, i) => {
+        if (!range.intersectsNode(row)) return;
+        const text = row.textContent || '';
+        let start = 0;
+        let end = text.length;
+        if (row.contains(range.startContainer)) start = range.startOffset;
+        if (row.contains(range.endContainer)) end = range.endOffset;
+        let piece = text.slice(start, end);
+        const nextWraps = rowEls[i + 1]?.dataset.wrapped === '1';
+        if (!nextWraps) piece = piece.replace(/\s+$/, '');
+        if (any && row.dataset.wrapped !== '1') parts.push('\n');
+        parts.push(piece);
+        any = true;
+      });
+      if (!any) return;
+      e.preventDefault();
+      e.clipboardData?.setData('text/plain', parts.join(''));
+      showToastRef.current('Copied');
+      window.setTimeout(hideLayer, 0);
+    };
+
+    const finishPaste = (text: string) => {
+      if (text) {
+        const term = termRef.current;
+        if (term) term.paste(text);
+        showToastRef.current('Pasted');
+      }
+      catcher.blur();
+      hideCatcher();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      e.preventDefault();
+      finishPaste(e.clipboardData?.getData('text/plain') || '');
+    };
+    // Keyboard clipboard chips (Gboard) insert text instead of firing paste
+    const onInput = () => finishPaste(catcher.value);
+
+    // A long-press also fires "contextmenu"; the terminal would answer it by
+    // focusing its hidden input, which steals the press from the layers above.
+    const onContextMenu = (e: Event) => {
+      const pt = (e as PointerEvent).pointerType;
+      if (pt === 'touch' || pt === 'pen' || window.matchMedia('(pointer: coarse)').matches) {
+        e.stopPropagation(); // not preventDefault: the phone still shows its own menu
+      }
+    };
+    // No double-tap word selection
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.detail > 1) e.stopImmediatePropagation();
+    };
+
+    const opts = { capture: true, passive: true } as const;
+    container.addEventListener('touchstart', onTouchStart, opts);
+    container.addEventListener('touchend', onTouchEnd, opts);
+    container.addEventListener('touchcancel', onTouchEnd, opts);
+    layer.addEventListener('touchstart', onTouchStart, opts);
+    layer.addEventListener('touchend', onTouchEnd, opts);
+    layer.addEventListener('touchcancel', onTouchEnd, opts);
+    layer.addEventListener('copy', onCopy);
+    document.addEventListener('selectionchange', onSelectionChange);
+    catcher.addEventListener('paste', onPaste);
+    catcher.addEventListener('input', onInput);
+    catcher.addEventListener('blur', hideCatcher);
+    catcher.addEventListener('touchstart', onTouchStart, opts);
+    catcher.addEventListener('touchend', onTouchEnd, opts);
+    container.addEventListener('contextmenu', onContextMenu, true);
+    container.addEventListener('mousedown', onMouseDown, true);
+
+    // ---- Swipe to scroll (with momentum), across terminal + layers ----
+    const sc = { startX: 0, startY: 0, startT: 0, prevY: 0, lastT: 0, vel: 0, acc: 0,
+      scrolling: false, momentum: null as number | null };
     const scrollBy = (px: number) => {
-      const term = termRef.current;
-      if (!term) return;
-      st.acc += px;
-      const ch = cellHeight();
-      const lines = Math.trunc(st.acc / ch);
+      const g = grid();
+      if (!g) return;
+      sc.acc += px;
+      const lines = Math.trunc(sc.acc / g.cellH);
       if (lines !== 0) {
-        st.acc -= lines * ch;
-        term.scrollLines(lines);
+        sc.acc -= lines * g.cellH;
+        g.term.scrollLines(lines);
       }
     };
     const stopMomentum = () => {
-      if (st.momentum !== null) {
-        window.cancelAnimationFrame(st.momentum);
-        st.momentum = null;
+      if (sc.momentum !== null) {
+        window.cancelAnimationFrame(sc.momentum);
+        sc.momentum = null;
       }
     };
-
-    const onStart = (e: TouchEvent) => {
+    const onScrollStart = (e: TouchEvent) => {
       stopMomentum();
       const t = e.touches[0];
       if (!t || e.touches.length > 1) return;
-      st.startX = t.clientX;
-      st.startY = t.clientY;
-      st.prevY = t.clientY;
-      st.startT = performance.now();
-      st.lastT = st.startT;
-      st.scrolling = false;
-      st.moved = false;
-      st.lastTouch = performance.now();
-      st.vel = 0;
-      st.acc = 0;
+      Object.assign(sc, { startX: t.clientX, startY: t.clientY, prevY: t.clientY,
+        startT: performance.now(), lastT: performance.now(), vel: 0, acc: 0, scrolling: false });
     };
-
-    const onMove = (e: TouchEvent) => {
+    const onScrollMove = (e: TouchEvent) => {
       const t = e.touches[0];
-      if (!t || e.touches.length > 1) return; // pinch = font size, handled elsewhere
-      if (Math.abs(t.clientX - st.startX) > 8 || Math.abs(t.clientY - st.startY) > 8) st.moved = true;
-      // A finger that rested first is selecting text natively: leave it alone.
-      const held = performance.now() - st.startT > 400;
-      const hasNativeSel = !!window.getSelection()?.toString();
-      if (!st.scrolling) {
-        if (held || hasNativeSel) return;
-        if (Math.abs(t.clientY - st.startY) < 8) return;
-        st.scrolling = true;
+      if (!t || e.touches.length > 1) return; // pinch = font size
+      if (!sc.scrolling) {
+        const held = performance.now() - sc.startT > 400; // resting finger = selecting
+        if (held || layerHasSelection()) return;
+        if (Math.abs(t.clientY - sc.startY) < 8) return;
+        sc.scrolling = true;
+        hideLayer();
+        if (document.activeElement !== catcher) hideCatcher();
       }
       e.preventDefault();
-      e.stopPropagation();
       const now = performance.now();
-      const dy = st.prevY - t.clientY; // finger up = newer output
-      st.prevY = t.clientY;
-      const dt = Math.max(1, now - st.lastT);
-      st.lastT = now;
-      st.vel = 0.8 * (dy / dt) + 0.2 * st.vel;
+      const dy = sc.prevY - t.clientY;
+      sc.prevY = t.clientY;
+      const dt = Math.max(1, now - sc.lastT);
+      sc.lastT = now;
+      sc.vel = 0.8 * (dy / dt) + 0.2 * sc.vel;
       scrollBy(dy);
     };
-
-    const onEnd = (e: TouchEvent) => {
-      st.lastTouch = performance.now();
-      if (!st.scrolling) {
-        // A quick tap (not a long-press, not a drag) opens the keyboard.
-        const quick = performance.now() - st.startT < 350;
-        if (quick && !st.moved && e.touches.length === 0) {
-          window.getSelection()?.removeAllRanges();
-          termRef.current?.focus();
-        }
-        return;
-      }
-      st.scrolling = false;
-      e.preventDefault(); // a swipe shouldn't pop up the keyboard
-      let v = st.vel;
+    const onScrollEnd = (e: TouchEvent) => {
+      if (!sc.scrolling) return;
+      sc.scrolling = false;
+      e.preventDefault(); // a swipe shouldn't open the keyboard
+      let v = sc.vel;
       let last = performance.now();
       const step = (now: number) => {
         const dt = now - last;
         last = now;
         v *= Math.pow(0.995, dt);
         if (Math.abs(v) < 0.02) {
-          st.momentum = null;
+          sc.momentum = null;
           return;
         }
         scrollBy(v * dt);
-        st.momentum = window.requestAnimationFrame(step);
+        sc.momentum = window.requestAnimationFrame(step);
       };
-      if (Math.abs(v) > 0.15) st.momentum = window.requestAnimationFrame(step);
+      if (Math.abs(v) > 0.15) sc.momentum = window.requestAnimationFrame(step);
     };
+    pane.addEventListener('touchstart', onScrollStart, { capture: true, passive: true });
+    pane.addEventListener('touchmove', onScrollMove, { capture: true, passive: false });
+    pane.addEventListener('touchend', onScrollEnd, { capture: true, passive: false });
+    pane.addEventListener('touchcancel', onScrollEnd, { capture: true, passive: false });
 
-    // Long-press on text: keep the terminal from turning it into "Paste".
-    const onContextMenu = (e: MouseEvent) => {
-      if (textUnderPoint(e.clientX, e.clientY)) {
-        e.stopImmediatePropagation(); // browser does native selection + Copy menu
-      }
-      // otherwise the terminal moves its input under the finger -> Android "Paste"
-    };
-
-    // On touch, the terminal would focus its hidden input the moment a finger
-    // goes down, popping the keyboard up during a long-press and hiding it again
-    // when the selection starts. We swallow touch-generated presses and focus it
-    // ourselves only on a real quick tap (see onEnd). Also disables double-tap
-    // word selection. Mouse/desktop clicks are untouched.
-    const fromTouch = (e: MouseEvent | PointerEvent) =>
-      ('pointerType' in e && e.pointerType === 'touch') ||
-      performance.now() - st.lastTouch < 800;
-    const onMouseDown = (e: MouseEvent) => {
-      if (fromTouch(e) || e.detail > 1) e.stopImmediatePropagation();
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') e.stopImmediatePropagation();
-    };
-
-    el.addEventListener('touchstart', onStart, { passive: true, capture: true });
-    el.addEventListener('touchmove', onMove, { passive: false, capture: true });
-    el.addEventListener('touchend', onEnd, { passive: false, capture: true });
-    el.addEventListener('touchcancel', onEnd, { passive: false, capture: true });
-    el.addEventListener('contextmenu', onContextMenu, { capture: true });
-    el.addEventListener('mousedown', onMouseDown, { capture: true });
-    el.addEventListener('pointerdown', onPointerDown, { capture: true });
     return () => {
-      const cap = { capture: true } as EventListenerOptions;
-      el.removeEventListener('touchstart', onStart, cap);
-      el.removeEventListener('touchmove', onMove, cap);
-      el.removeEventListener('touchend', onEnd, cap);
-      el.removeEventListener('touchcancel', onEnd, cap);
-      el.removeEventListener('contextmenu', onContextMenu, cap);
-      el.removeEventListener('mousedown', onMouseDown, cap);
-      el.removeEventListener('pointerdown', onPointerDown, cap);
+      container.removeEventListener('touchstart', onTouchStart, true);
+      container.removeEventListener('touchend', onTouchEnd, true);
+      container.removeEventListener('touchcancel', onTouchEnd, true);
+      layer.removeEventListener('touchstart', onTouchStart, true);
+      layer.removeEventListener('touchend', onTouchEnd, true);
+      layer.removeEventListener('touchcancel', onTouchEnd, true);
+      layer.removeEventListener('copy', onCopy);
+      document.removeEventListener('selectionchange', onSelectionChange);
+      catcher.removeEventListener('paste', onPaste);
+      catcher.removeEventListener('input', onInput);
+      catcher.removeEventListener('blur', hideCatcher);
+      catcher.removeEventListener('touchstart', onTouchStart, true);
+      catcher.removeEventListener('touchend', onTouchEnd, true);
+      container.removeEventListener('contextmenu', onContextMenu, true);
+      container.removeEventListener('mousedown', onMouseDown, true);
+      pane.removeEventListener('touchstart', onScrollStart, true);
+      pane.removeEventListener('touchmove', onScrollMove, true);
+      pane.removeEventListener('touchend', onScrollEnd, true);
+      pane.removeEventListener('touchcancel', onScrollEnd, true);
       stopMomentum();
     };
   }, []);
@@ -843,6 +976,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
 
       {/* Terminal Viewport */}
       <div
+        ref={paneRef}
         className="relative flex-1 min-h-0 overflow-hidden bg-[#090A0D]"
         onClick={focusTerminal}
         onTouchStart={handleTouchStart}
@@ -850,6 +984,42 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
         onTouchEnd={handleTouchEnd}
       >
         <div ref={containerRef} className="xterm-wrapper w-full h-full" />
+
+        {/* Transparent selectable copy of the screen for native long-press Copy */}
+        <div
+          ref={selectLayerRef}
+          className="xr-select-layer"
+          aria-hidden="true"
+          style={{ display: 'none', position: 'absolute', zIndex: 24 }}
+        />
+
+        {/* Invisible paste target placed under the finger on empty spots */}
+        <textarea
+          ref={pasteCatcherRef}
+          aria-hidden="true"
+          tabIndex={-1}
+          inputMode="none"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          style={{
+            display: 'none',
+            position: 'absolute',
+            zIndex: 25,
+            width: 56,
+            height: 56,
+            opacity: 0.01,
+            color: 'transparent',
+            caretColor: 'transparent',
+            background: 'transparent',
+            border: 0,
+            outline: 'none',
+            resize: 'none',
+            fontSize: 16,
+            padding: 0,
+          }}
+        />
 
         {/* Reconnecting Overlay (does NOT clear terminal) */}
         {wsState !== 'connected' && (
