@@ -511,6 +511,8 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       acc: 0,
       scrolling: false,
       momentum: null as number | null,
+      lastTouch: 0,
+      moved: false,
     };
 
     const textUnderPoint = (x: number, y: number): boolean => {
@@ -560,6 +562,8 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       st.startT = performance.now();
       st.lastT = st.startT;
       st.scrolling = false;
+      st.moved = false;
+      st.lastTouch = performance.now();
       st.vel = 0;
       st.acc = 0;
     };
@@ -567,6 +571,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
     const onMove = (e: TouchEvent) => {
       const t = e.touches[0];
       if (!t || e.touches.length > 1) return; // pinch = font size, handled elsewhere
+      if (Math.abs(t.clientX - st.startX) > 8 || Math.abs(t.clientY - st.startY) > 8) st.moved = true;
       // A finger that rested first is selecting text natively: leave it alone.
       const held = performance.now() - st.startT > 400;
       const hasNativeSel = !!window.getSelection()?.toString();
@@ -587,7 +592,16 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
     };
 
     const onEnd = (e: TouchEvent) => {
-      if (!st.scrolling) return;
+      st.lastTouch = performance.now();
+      if (!st.scrolling) {
+        // A quick tap (not a long-press, not a drag) opens the keyboard.
+        const quick = performance.now() - st.startT < 350;
+        if (quick && !st.moved && e.touches.length === 0) {
+          window.getSelection()?.removeAllRanges();
+          termRef.current?.focus();
+        }
+        return;
+      }
       st.scrolling = false;
       e.preventDefault(); // a swipe shouldn't pop up the keyboard
       let v = st.vel;
@@ -614,9 +628,19 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       // otherwise the terminal moves its input under the finger -> Android "Paste"
     };
 
-    // Disable the terminal's double-tap / triple-tap word & line selection.
+    // On touch, the terminal would focus its hidden input the moment a finger
+    // goes down, popping the keyboard up during a long-press and hiding it again
+    // when the selection starts. We swallow touch-generated presses and focus it
+    // ourselves only on a real quick tap (see onEnd). Also disables double-tap
+    // word selection. Mouse/desktop clicks are untouched.
+    const fromTouch = (e: MouseEvent | PointerEvent) =>
+      ('pointerType' in e && e.pointerType === 'touch') ||
+      performance.now() - st.lastTouch < 800;
     const onMouseDown = (e: MouseEvent) => {
-      if (e.detail > 1) e.stopImmediatePropagation();
+      if (fromTouch(e) || e.detail > 1) e.stopImmediatePropagation();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') e.stopImmediatePropagation();
     };
 
     el.addEventListener('touchstart', onStart, { passive: true, capture: true });
@@ -625,6 +649,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
     el.addEventListener('touchcancel', onEnd, { passive: false, capture: true });
     el.addEventListener('contextmenu', onContextMenu, { capture: true });
     el.addEventListener('mousedown', onMouseDown, { capture: true });
+    el.addEventListener('pointerdown', onPointerDown, { capture: true });
     return () => {
       const cap = { capture: true } as EventListenerOptions;
       el.removeEventListener('touchstart', onStart, cap);
@@ -633,6 +658,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       el.removeEventListener('touchcancel', onEnd, cap);
       el.removeEventListener('contextmenu', onContextMenu, cap);
       el.removeEventListener('mousedown', onMouseDown, cap);
+      el.removeEventListener('pointerdown', onPointerDown, cap);
       stopMomentum();
     };
   }, []);
