@@ -62,6 +62,11 @@ def env(name: str, default: str) -> str:
 
 
 HOST = env("XLAB_HOST", "0.0.0.0")
+# "session" (normal, runs in your Plasma session) or "login" (root helper that
+# only gives keyboard/mouse/power while nobody is logged in).
+MODE = env("XLAB_MODE", "session")
+LOGIN_MODE = MODE == "login"
+LOGIN_USER = env("XLAB_LOGIN_USER", "")
 PORT = int(env("XLAB_PORT", "8765"))
 DIST_DIR = Path(env("XLAB_DIST", str(REPO_DIR / "dist"))).expanduser()
 HOME = Path.home()
@@ -420,6 +425,10 @@ async def clipboard_set(text: str) -> bool:
 
 async def get_status() -> dict:
     status: dict = {"type": "status", "hostname": socket.gethostname()}
+    if LOGIN_MODE:
+        status["hostname"] += " · login screen"
+        status["nowPlaying"] = None
+        return status
     code, out = await run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=2)
     if code == 0:
         m = re.search(r"([\d.]+)", out)
@@ -562,6 +571,36 @@ class Control:
         self.screen_off = False
         self.last_paused: str | None = None
 
+    async def handle_login(self, msg: dict) -> None:
+        """Login screen: only keyboard, mouse and restart/shutdown."""
+        t = msg.get("type")
+        vi = self.vi
+        if t == "key":
+            k = str(msg.get("key", ""))
+            name = {"back": "KEY_ESC", "home": "KEY_ESC", "menu": "KEY_ESC"}.get(k, k)
+            code = key_code(name)
+            if code is not None:
+                vi.tap(code)
+        elif t == "combo" and isinstance(msg.get("keys"), list):
+            vi.combo([str(k) for k in msg["keys"]])
+        elif t == "text" and isinstance(msg.get("text"), str):
+            for ch in msg["text"][:500]:
+                mapped = char_to_key(ch)
+                if mapped:
+                    vi.tap(mapped[0], [E.KEY_LEFTSHIFT] if mapped[1] else None)
+                    await asyncio.sleep(0.004)
+        elif t == "mouse_move":
+            vi.move(float(msg.get("dx", 0)), float(msg.get("dy", 0)))
+        elif t == "click":
+            await vi.click(str(msg.get("button", "left")), int(msg.get("count", 1) or 1))
+        elif t == "mouse_button":
+            vi.button(str(msg.get("button", "left")), msg.get("action") == "down")
+        elif t == "scroll":
+            vi.scroll(float(msg.get("dx", 0)), float(msg.get("dy", 0)))
+        elif t == "power" and msg.get("action") in ("restart", "shutdown"):
+            log.info("login-screen power action: %s", msg.get("action"))
+            await power(str(msg.get("action")))
+
     async def wake_screen(self) -> None:
         # Input from uinput normally wakes DPMS by itself; this is a backup.
         if self.screen_off:
@@ -571,6 +610,9 @@ class Control:
     async def handle(self, msg: dict) -> None:
         t = msg.get("type")
         vi = self.vi
+        if LOGIN_MODE:
+            await self.handle_login(msg)
+            return
         if t not in ("power",):
             await self.wake_screen()
 
@@ -1260,6 +1302,26 @@ def build_app() -> web.Application:
     control = Control()
     app["control"] = control
 
+    if LOGIN_MODE:
+        async def logged_out(request: web.Request) -> web.Response:
+            return json_error(503, "The TV is at the login screen. Log in with the remote first.")
+
+        app.router.add_get("/ws/control", control.ws_handler)
+        app.router.add_get("/api/health", health)
+        app.router.add_route("*", "/api/{tail:.*}", logged_out)
+        app.router.add_get("/ws/{tail:.*}", logged_out)
+        app.router.add_get("/{tail:.*}", spa)
+
+        async def start_status(app: web.Application) -> None:
+            app["status_task"] = asyncio.create_task(control.status_loop())
+
+        async def stop_status(app: web.Application) -> None:
+            app["status_task"].cancel()
+
+        app.on_startup.append(start_status)
+        app.on_cleanup.append(stop_status)
+        return app
+
     app.router.add_get("/ws/control", control.ws_handler)
     app.router.add_get("/ws/terminal", terminal_ws)
     app.router.add_get("/api/health", health)
@@ -1293,11 +1355,67 @@ def build_app() -> web.Application:
     return app
 
 
+async def user_session_active(user: str) -> bool:
+    """True while `user` has a graphical (Wayland/X11) desktop session."""
+    code, out = await run(["loginctl", "list-sessions", "--no-legend"], timeout=5)
+    if code != 0:
+        return False
+    for line in out.splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        c, info = await run(
+            ["loginctl", "show-session", parts[0], "-p", "Name", "-p", "Class",
+             "-p", "Type", "-p", "State"], timeout=5,
+        )
+        d = dict(l.split("=", 1) for l in info.splitlines() if "=" in l)
+        if (d.get("Name") == user and d.get("Class") == "user"
+                and d.get("Type") in ("wayland", "x11")
+                and d.get("State") in ("active", "online")):
+            return True
+    return False
+
+
+async def login_helper() -> None:
+    """Serve keyboard/mouse only while LOGIN_USER is logged out, then step aside."""
+    if not LOGIN_USER:
+        log.error("XLAB_LOGIN_USER is not set")
+        return
+    app = build_app()
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    site: web.TCPSite | None = None
+    log.info("login helper watching for %s's session", LOGIN_USER)
+    while True:
+        active = await user_session_active(LOGIN_USER)
+        if active and site:
+            await site.stop()
+            site = None
+            app["control"].vi.release_all()
+            log.info("%s logged in: handing over to the session backend", LOGIN_USER)
+        elif not active and not site:
+            # give the session backend a moment to let go of the port on logout
+            await asyncio.sleep(2)
+            if await user_session_active(LOGIN_USER):
+                continue
+            try:
+                site = web.TCPSite(runner, HOST, PORT)
+                await site.start()
+                log.info("nobody logged in: login-screen remote on :%s", PORT)
+            except OSError as exc:
+                site = None
+                log.info("port busy (%s), retrying", exc)
+        await asyncio.sleep(2)
+
+
 def main() -> None:
     logging.basicConfig(
         level=os.environ.get("XLAB_LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(message)s",
     )
+    if LOGIN_MODE:
+        asyncio.run(login_helper())
+        return
     log.info("xlab-remote backend on http://%s:%s (files root %s)", HOST, PORT, FILES_ROOT)
     web.run_app(build_app(), host=HOST, port=PORT, access_log=None, print=None)
 

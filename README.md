@@ -48,6 +48,8 @@ The installer:
 - opens port 8765 in firewalld
 - installs and starts the `xlab-remote` user service
 
+It also installs a small **login-screen helper** (a root system service). While nobody is logged in, for example after a manual logout, it gives the remote keyboard, mouse and Restart / Shut down so you can type your password. When you log in it steps aside and the normal backend takes over. Already installed before this existed? Run `./install-login-helper.sh` once.
+
 If it says you were added to the `input` group, log out and back in once.
 
 Check it's healthy: `http://<htpc-ip>:8765/api/health`

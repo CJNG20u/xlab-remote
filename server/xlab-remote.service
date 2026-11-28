@@ -3,6 +3,8 @@ Description=xlab-remote HTPC remote backend
 # Start inside the graphical Plasma session so Wayland/D-Bus are available.
 PartOf=graphical-session.target
 After=graphical-session.target
+# The login-screen helper may hold the port for a few seconds after login.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -11,6 +13,8 @@ EnvironmentFile=-@INSTALL_DIR@/.env
 ExecStart=/usr/bin/python3 @INSTALL_DIR@/server/xlab_remote_server.py
 Restart=on-failure
 RestartSec=3
+# Restarts/updates only stop the backend itself, so terminal (tmux) sessions survive.
+KillMode=process
 
 [Install]
 WantedBy=graphical-session.target
