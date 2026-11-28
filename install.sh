@@ -62,6 +62,13 @@ systemctl --user daemon-reload
 systemctl --user enable xlab-remote.service
 systemctl --user restart xlab-remote.service || true
 
+step "Installing the login-screen helper (keyboard/mouse while logged out)"
+sed -e "s#@INSTALL_DIR@#$INSTALL_DIR#g" -e "s#@USER@#$ME#g" \
+  "$INSTALL_DIR/server/xlab-remote-login.service" \
+  | sudo tee /etc/systemd/system/xlab-remote-login.service >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl enable --now xlab-remote-login.service
+
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "Done. Backend: http://${IP:-<htpc-ip>}:$PORT  (health check: /api/health)"
