@@ -217,6 +217,95 @@ def app_view(app_id: str, installed: dict[str, dict]) -> dict:
 
 
 # --------------------------------------------------------------------------
+# Bigscreen Favourites: drop tiles whose app no longer exists
+# --------------------------------------------------------------------------
+
+FAVS_PATH = HOME / ".config" / "bigscreen-favs"
+DESKTOP_DIRS = [
+    HOME / ".local/share/flatpak/exports/share/applications",
+    Path("/var/lib/flatpak/exports/share/applications"),
+    HOME / ".local/share/applications",
+    Path("/usr/local/share/applications"),
+    Path("/usr/share/applications"),
+]
+# app ids like com.stremio.Stremio, optionally "applications:" / ".desktop"
+APP_TOKEN_RE = re.compile(r"(?:applications:)?([A-Za-z][A-Za-z0-9_\-]*(?:\.[A-Za-z0-9_\-]+)+?)(?:\.desktop)?$")
+
+
+def _desktop_exists(app_id: str) -> bool:
+    return any((d / f"{app_id}.desktop").is_file() for d in DESKTOP_DIRS)
+
+
+def _dead_token(tok: str, removed: str | None) -> bool:
+    t = tok.strip().strip('"\'')
+    if not t:
+        return False
+    if "=" in t:  # key=value line: judge the value
+        t = t.split("=", 1)[1].strip().strip('"\'')
+    m = APP_TOKEN_RE.match(t)
+    if not m:
+        return False
+    app_id = m.group(1)
+    if removed and app_id.lower() == removed.lower():
+        return True
+    # only touch entries that clearly point at a .desktop app that's gone
+    return (t.endswith(".desktop") or t.startswith("applications:")) and not _desktop_exists(app_id)
+
+
+def clean_favorites(removed: str | None = None) -> int:
+    """Remove dead app entries from Bigscreen's favourites. Keeps a .bak copy."""
+    p = FAVS_PATH
+    if not p.is_file():
+        return 0
+    try:
+        original = p.read_text()
+    except OSError:
+        return 0
+    out_lines, dropped = [], 0
+    # JSON list of ids/desktop files
+    try:
+        import json as _json
+        data = _json.loads(original)
+    except ValueError:
+        data = None
+    if isinstance(data, list) and all(isinstance(x, str) for x in data):
+        keep = [x for x in data if not _dead_token(x, removed)]
+        dropped = len(data) - len(keep)
+        if dropped:
+            p.with_name(p.name + ".bak").write_text(original)
+            p.write_text(_json.dumps(keep) + "\n")
+            log.info("favourites: removed %d dead entries", dropped)
+        return dropped
+    for line in original.splitlines(keepends=True):
+        body = line.rstrip("\n")
+        sep = "," if "," in body else (";" if ";" in body else None)
+        if sep and "=" in body:  # key=a,b,c  -> filter the list
+            key, val = body.split("=", 1)
+            items = val.split(sep)
+            keep = [i for i in items if not _dead_token(i, removed)]
+            dropped += len(items) - len(keep)
+            out_lines.append(f"{key}={sep.join(keep)}" + ("\n" if line.endswith("\n") else ""))
+        elif sep:
+            items = body.split(sep)
+            keep = [i for i in items if not _dead_token(i, removed)]
+            dropped += len(items) - len(keep)
+            out_lines.append(sep.join(keep) + ("\n" if line.endswith("\n") else ""))
+        elif _dead_token(body, removed):
+            dropped += 1
+        else:
+            out_lines.append(line)
+    if dropped:
+        try:
+            p.with_name(p.name + ".bak").write_text(original)
+            p.write_text("".join(out_lines))
+            log.info("favourites: removed %d dead entr%s", dropped, "y" if dropped == 1 else "ies")
+        except OSError as exc:
+            log.warning("could not update %s: %s", p, exc)
+            return 0
+    return dropped
+
+
+# --------------------------------------------------------------------------
 # Jobs (one flatpak operation at a time, queued)
 # --------------------------------------------------------------------------
 
@@ -262,6 +351,8 @@ class Jobs:
             try:
                 ok, msg = await self._exec(job)
                 job["state"] = "done" if ok else "failed"
+                if ok and job["action"] == "uninstall":
+                    clean_favorites(removed=job["appId"])
                 if ok and job["action"] in ("install", "uninstall"):
                     # Let Plasma/Bigscreen see the new app without logging out
                     for tool in ("kbuildsycoca6", "kbuildsycoca5"):
@@ -487,6 +578,12 @@ def setup(app: web.Application, spawn_detached) -> None:
     r.add_post("/api/store/launch", launch_h)
 
     async def warm(app: web.Application) -> None:
+        # tidy tiles left behind by apps removed earlier
+        try:
+            clean_favorites()
+        except Exception as exc:
+            log.warning("favourites cleanup failed: %s", exc)
+
         async def _w():
             try:
                 await catalog.ensure()
