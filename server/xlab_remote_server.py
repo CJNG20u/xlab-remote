@@ -94,6 +94,14 @@ REMOTE_KEYS = {
     "backspace": "KEY_BACKSPACE",
 }
 
+# Keys pressed in the focused window when no media player (MPRIS) is playing.
+# Use key names or combos like "ctrl+right"; empty = send the media key.
+MEDIA_FALLBACK = {
+    "playpause": env("XLAB_MEDIA_PLAYPAUSE_KEY", "space"),
+    "next": env("XLAB_MEDIA_NEXT_KEY", "KEY_NEXTSONG"),
+    "previous": env("XLAB_MEDIA_PREVIOUS_KEY", "KEY_PREVIOUSSONG"),
+}
+
 ALLOWED_NETS = []
 for part in ALLOW_FROM.split(","):
     part = part.strip()
@@ -426,6 +434,19 @@ async def get_status() -> dict:
     return status
 
 
+async def mpris_players() -> list[tuple[str, str]]:
+    """[(player name, Playing|Paused|Stopped)] for every MPRIS player."""
+    code, out = await run(
+        ["playerctl", "-a", "status", "--format", "{{playerInstance}}\t{{status}}"], timeout=2
+    )
+    players = []
+    for line in out.splitlines() if code == 0 else []:
+        if "\t" in line:
+            name, st = line.split("\t", 1)
+            players.append((name.strip(), st.strip()))
+    return players
+
+
 async def window_minimize(vi: VirtualInput) -> None:
     code, _ = await run(
         [
@@ -463,6 +484,7 @@ class Control:
         self.clients: set[web.WebSocketResponse] = set()
         self.last_status: dict = {}
         self.screen_off = False
+        self.last_paused: str | None = None
 
     async def wake_screen(self) -> None:
         # Input from uinput normally wakes DPMS by itself; this is a backup.
@@ -499,12 +521,8 @@ class Control:
         elif t == "zoom":
             vi.zoom(str(msg.get("direction", "in")))
         elif t == "media":
-            code = {
-                "playpause": "KEY_PLAYPAUSE", "next": "KEY_NEXTSONG", "previous": "KEY_PREVIOUSSONG",
-            }.get(msg.get("action"))
-            if code:
-                vi.tap(key_code(code))
-                asyncio.get_running_loop().call_later(0.4, self.kick_status)
+            await self.media(str(msg.get("action")))
+            asyncio.get_running_loop().call_later(0.4, self.kick_status)
         elif t == "volume":
             code = {
                 "up": "KEY_VOLUMEUP", "down": "KEY_VOLUMEDOWN", "mute": "KEY_MUTE",
@@ -523,6 +541,38 @@ class Control:
             if action == "screen_off":
                 self.screen_off = True
             await power(action)
+
+    async def media(self, action: str) -> None:
+        """
+        Apps that register as media players (MPRIS) are driven with playerctl.
+        Apps that don't (e.g. the Nuvio Flatpak) never see global media keys,
+        because Plasma grabs them, so we press a normal key in the focused
+        window instead (Space for play/pause by default).
+        """
+        players = await mpris_players()
+        playing = [p for p, st in players if st == "Playing"]
+        target = None
+        if playing:
+            target = playing[0]
+        elif action == "playpause" and self.last_paused in dict(players):
+            # resume the player we paused ourselves
+            if dict(players)[self.last_paused] == "Paused":
+                target = self.last_paused
+
+        if target:
+            cmd = {"playpause": "play-pause", "next": "next", "previous": "previous"}.get(action)
+            if cmd:
+                code, _ = await run(["playerctl", "-p", target, cmd], timeout=3)
+                if code == 0:
+                    self.last_paused = target if (action == "playpause" and playing) else None
+                    return
+
+        self.last_paused = None
+        fallback = MEDIA_FALLBACK.get(action, "")
+        if fallback and self.vi.ok:
+            names = [k for k in fallback.split("+") if k]
+            if not self.vi.combo(names):
+                log.warning("bad media fallback key %r", fallback)
 
     def kick_status(self) -> None:
         asyncio.ensure_future(self.broadcast_status(force=True))
