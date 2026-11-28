@@ -8,7 +8,6 @@ import {
   Minus,
   Plus,
   RotateCcw,
-  TextSelect,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -83,6 +82,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
   const [toast, setToast] = useState<string | null>(null);
   const [confirmNewSession, setConfirmNewSession] = useState(false);
   const [selectOverlayText, setSelectOverlayText] = useState<string | null>(null);
+  const selectScrollRef = useRef<HTMLDivElement | null>(null);
   const [pasteFallbackOpen, setPasteFallbackOpen] = useState(false);
   const [pasteFallbackText, setPasteFallbackText] = useState('');
   const [snippetsOpen, setSnippetsOpen] = useState(false);
@@ -491,13 +491,189 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
     }
   };
 
+  // ---- Finger text selection right inside the terminal -------------------
+  // Long-press selects the word under your finger; keep dragging to extend.
+  // Then tap the floating Copy button. A short tap clears the selection.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const st = {
+      timer: null as number | null,
+      selecting: false,
+      startX: 0,
+      startY: 0,
+      anchor: null as { col: number; row: number } | null,
+      wordEnd: null as { col: number; row: number } | null,
+      scrollTimer: null as number | null,
+      lastY: 0,
+    };
+
+    const cellAt = (clientX: number, clientY: number) => {
+      const term = termRef.current;
+      const screen = el.querySelector('.xterm-screen') as HTMLElement | null;
+      if (!term || !screen) return null;
+      const r = screen.getBoundingClientRect();
+      const cw = r.width / term.cols;
+      const ch = r.height / term.rows;
+      const col = Math.max(0, Math.min(term.cols - 1, Math.floor((clientX - r.left) / cw)));
+      const vrow = Math.max(0, Math.min(term.rows - 1, Math.floor((clientY - r.top) / ch)));
+      return { col, row: term.buffer.active.viewportY + vrow, rect: r };
+    };
+
+    const selectRange = (a: { col: number; row: number }, b: { col: number; row: number }) => {
+      const term = termRef.current;
+      if (!term) return;
+      let s1 = a;
+      let s2 = b;
+      if (s2.row < s1.row || (s2.row === s1.row && s2.col < s1.col)) [s1, s2] = [s2, s1];
+      const length = (s2.row - s1.row) * term.cols + (s2.col - s1.col) + 1;
+      term.select(s1.col, s1.row, Math.max(1, length));
+    };
+
+    const wordBounds = (col: number, row: number) => {
+      const term = termRef.current;
+      const line = term?.buffer.active.getLine(row)?.translateToString(false) ?? '';
+      const isWord = (c: string | undefined) => !!c && !/\s/.test(c);
+      if (!isWord(line[col])) return { start: { col, row }, end: { col, row } };
+      let a = col;
+      let b = col;
+      while (a > 0 && isWord(line[a - 1])) a -= 1;
+      while (b < line.length - 1 && isWord(line[b + 1])) b += 1;
+      return { start: { col: a, row }, end: { col: b, row } };
+    };
+
+    const stopAutoScroll = () => {
+      if (st.scrollTimer !== null) {
+        window.clearInterval(st.scrollTimer);
+        st.scrollTimer = null;
+      }
+    };
+
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        if (st.timer !== null) window.clearTimeout(st.timer);
+        st.timer = null;
+        return;
+      }
+      const t = e.touches[0];
+      st.startX = t.clientX;
+      st.startY = t.clientY;
+      st.lastY = t.clientY;
+      st.selecting = false;
+      if (st.timer !== null) window.clearTimeout(st.timer);
+      st.timer = window.setTimeout(() => {
+        st.timer = null;
+        const c = cellAt(st.startX, st.startY);
+        if (!c) return;
+        const w = wordBounds(c.col, c.row);
+        st.anchor = w.start;
+        st.wordEnd = w.end;
+        st.selecting = true;
+        selectRange(w.start, w.end);
+        triggerHaptic(18);
+      }, 450);
+    };
+
+    const onMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!t) return;
+      st.lastY = t.clientY;
+      if (!st.selecting) {
+        if (Math.abs(t.clientX - st.startX) > 10 || Math.abs(t.clientY - st.startY) > 10) {
+          if (st.timer !== null) window.clearTimeout(st.timer);
+          st.timer = null;
+        }
+        return;
+      }
+      e.preventDefault(); // don't scroll while selecting
+      e.stopPropagation();
+      const c = cellAt(t.clientX, t.clientY);
+      if (!c || !st.anchor) return;
+      const forward = c.row > st.anchor.row || (c.row === st.anchor.row && c.col >= st.anchor.col);
+      selectRange(forward ? st.anchor : (st.wordEnd ?? st.anchor), c);
+      // auto-scroll when dragging past the top or bottom edge
+      const edge = 28;
+      if (t.clientY < c.rect.top + edge || t.clientY > c.rect.bottom - edge) {
+        if (st.scrollTimer === null) {
+          st.scrollTimer = window.setInterval(() => {
+            const term = termRef.current;
+            if (!term) return;
+            const up = st.lastY < c.rect.top + edge;
+            term.scrollLines(up ? -1 : 1);
+          }, 80);
+        }
+      } else {
+        stopAutoScroll();
+      }
+    };
+
+    const onEnd = (e: TouchEvent) => {
+      if (st.timer !== null) {
+        window.clearTimeout(st.timer);
+        st.timer = null;
+        // plain tap: clear any old selection
+        const moved = Math.abs((e.changedTouches[0]?.clientX ?? st.startX) - st.startX) > 10;
+        if (!moved && termRef.current?.hasSelection()) termRef.current.clearSelection();
+      }
+      stopAutoScroll();
+      if (st.selecting) {
+        e.preventDefault(); // keep the keyboard from popping up
+        st.selecting = false;
+      }
+    };
+
+    el.addEventListener('touchstart', onStart, { passive: true, capture: true });
+    el.addEventListener('touchmove', onMove, { passive: false, capture: true });
+    el.addEventListener('touchend', onEnd, { passive: false, capture: true });
+    el.addEventListener('touchcancel', onEnd, { passive: false, capture: true });
+    return () => {
+      el.removeEventListener('touchstart', onStart, { capture: true } as EventListenerOptions);
+      el.removeEventListener('touchmove', onMove, { capture: true } as EventListenerOptions);
+      el.removeEventListener('touchend', onEnd, { capture: true } as EventListenerOptions);
+      el.removeEventListener('touchcancel', onEnd, { capture: true } as EventListenerOptions);
+      stopAutoScroll();
+      if (st.timer !== null) window.clearTimeout(st.timer);
+    };
+  }, []);
+
   const handleOpenSelectOverlay = () => {
     const term = termRef.current;
     if (!term) return;
     triggerHaptic(10);
     const lines = readBufferLines(term);
+    // trim trailing blank lines so the newest output sits at the bottom
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
     setSelectOverlayText(lines.join('\n'));
   };
+
+  // Start the select view at the newest output, not 10,000 lines up.
+  useEffect(() => {
+    if (selectOverlayText === null) return;
+    const el = selectScrollRef.current;
+    if (el) {
+      window.requestAnimationFrame(() => {
+        el.scrollTop = el.scrollHeight;
+      });
+    }
+  }, [selectOverlayText]);
+
+  const handleCopyOverlaySelection = async () => {
+    const sel = window.getSelection()?.toString() ?? '';
+    if (!sel) {
+      showToast('Long-press text first to select it');
+      return;
+    }
+    triggerHaptic(12);
+    try {
+      await navigator.clipboard.writeText(sel);
+      showToast('Copied');
+      setSelectOverlayText(null);
+      window.setTimeout(() => termRef.current?.focus(), 40);
+    } catch {
+      showToast('Copy failed');
+    }
+  };
+
 
   const handleNewSessionConfirm = async () => {
     triggerHaptic(16);
@@ -603,15 +779,6 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleOpenSelectOverlay}
-            className="min-h-[38px] px-2.5 rounded-xl bg-[#161922] border border-white/[0.07] text-xs font-medium text-[#D8DEE9] hover:bg-[#1E232E] flex items-center gap-1 whitespace-nowrap"
-            title="Select & copy terminal text natively"
-          >
-            <TextSelect className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Select text</span>
-          </button>
 
           <button
             type="button"
@@ -620,7 +787,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
             title="Copy output of the most recent command"
           >
             <ClipboardCopy className="w-3.5 h-3.5" />
-            <span className="hidden xs:inline">Last output</span>
+            <span>Copy last</span>
           </button>
 
           <div className="flex items-center rounded-xl bg-[#161922] border border-white/[0.07] overflow-hidden">
@@ -677,6 +844,19 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
           >
             <Copy className="w-3.5 h-3.5" />
             Copy
+          </button>
+        )}
+        {hasSelection && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              termRef.current?.clearSelection();
+            }}
+            className="absolute top-3 right-[92px] z-20 min-h-[42px] px-3 rounded-xl bg-[#1E2430] border border-white/[0.12] text-white text-xs font-medium shadow-lg active:scale-95 transition"
+          >
+            Cancel
           </button>
         )}
 
@@ -834,9 +1014,16 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
         >
           <div className="px-4 h-14 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
             <span className="text-sm font-semibold text-[#F2F4F8]">
-              Long-press text to select & copy
+              Long-press to select
             </span>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyOverlaySelection()}
+                className="min-h-[40px] px-3 rounded-xl bg-[#4F8EF7] text-xs font-semibold text-white"
+              >
+                Copy selected
+              </button>
               <button
                 type="button"
                 onClick={async () => {
@@ -866,8 +1053,11 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
               </button>
             </div>
           </div>
-          <div className="flex-1 overflow-auto p-4">
-            <pre className="text-xs font-mono-tabular text-[#E5E9F0] whitespace-pre-wrap break-words select-text leading-relaxed">
+          <div ref={selectScrollRef} className="flex-1 overflow-auto p-4">
+            <pre
+              className="text-xs font-mono-tabular text-[#E5E9F0] whitespace-pre-wrap break-words select-text leading-relaxed"
+              style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+            >
               {selectOverlayText || '(Terminal buffer is empty)'}
             </pre>
           </div>
