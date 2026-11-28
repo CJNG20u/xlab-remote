@@ -931,6 +931,135 @@ async def terminal_ws(request: web.Request) -> web.WebSocketResponse:
 
 
 # --------------------------------------------------------------------------
+# Self update (git pull + rebuild + restart), button + optional auto mode
+# --------------------------------------------------------------------------
+
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "xlab-remote"
+UPDATE_LOG = STATE_DIR / "update.log"
+STATE_FILE = STATE_DIR / "state.json"
+UPDATE_UNIT = "xlab-remote-update"
+AUTO_UPDATE_INTERVAL = int(env("XLAB_AUTO_UPDATE_MINUTES", "10")) * 60
+BRANCH = env("XLAB_UPDATE_BRANCH", "main")
+
+
+def load_state() -> dict:
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(data: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(data))
+
+
+def auto_update_enabled() -> bool:
+    st = load_state()
+    if "autoUpdate" in st:
+        return bool(st["autoUpdate"])
+    return env("XLAB_AUTO_UPDATE", "true").lower() in ("1", "true", "yes")
+
+
+async def git(*args: str, timeout: float = 30) -> tuple[int, str]:
+    return await run(["git", "-C", str(REPO_DIR), *args], timeout=timeout)
+
+
+async def update_running() -> bool:
+    code, out = await run(["systemctl", "--user", "is-active", UPDATE_UNIT], timeout=3)
+    return out.strip() in ("active", "activating")
+
+
+def update_log_state() -> tuple[str, str]:
+    try:
+        text = UPDATE_LOG.read_text(errors="replace")
+    except OSError:
+        return "idle", ""
+    tail = "\n".join(text.strip().splitlines()[-15:])
+    m = re.search(r"^XLAB_UPDATE_EXIT=(\d+)", text, re.M)
+    if not m:
+        return "running", tail
+    return ("done" if m.group(1) == "0" else "failed"), tail
+
+
+async def update_info(check: bool) -> dict:
+    if check:
+        await git("fetch", "--quiet", "origin", BRANCH, timeout=60)
+    _, cur = await git("rev-parse", "--short", "HEAD")
+    _, cur_date = await git("log", "-1", "--format=%cI", "HEAD")
+    _, latest = await git("rev-parse", "--short", f"origin/{BRANCH}")
+    _, behind = await git("rev-list", "--count", f"HEAD..origin/{BRANCH}")
+    _, latest_msg = await git("log", "-1", "--format=%s", f"origin/{BRANCH}")
+    state, tail = update_log_state()
+    if state == "running" and not await update_running():
+        state = "failed" if tail else "idle"
+    return {
+        "current": cur.strip() or None,
+        "currentDate": cur_date.strip() or None,
+        "latest": latest.strip() or None,
+        "latestMessage": latest_msg.strip() or None,
+        "behind": int(behind.strip()) if behind.strip().isdigit() else 0,
+        "state": state,
+        "log": tail,
+        "autoUpdate": auto_update_enabled(),
+    }
+
+
+async def start_update() -> bool:
+    if await update_running():
+        return True
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    UPDATE_LOG.unlink(missing_ok=True)
+    script = (
+        f'{{ cd "{REPO_DIR}" && ./update.sh; }} > "{UPDATE_LOG}" 2>&1; '
+        f'echo "XLAB_UPDATE_EXIT=$?" >> "{UPDATE_LOG}"'
+    )
+    # Run outside our own service so the restart at the end doesn't kill it.
+    if shutil.which("systemd-run"):
+        code, _ = await run(
+            ["systemd-run", "--user", "--collect", f"--unit={UPDATE_UNIT}",
+             "/bin/bash", "-c", script],
+            timeout=10,
+        )
+        if code == 0:
+            log.info("update started")
+            return True
+    return spawn_detached(["/bin/bash", "-c", script])
+
+
+async def auto_update_loop() -> None:
+    await asyncio.sleep(60)
+    while True:
+        try:
+            if auto_update_enabled() and not await update_running():
+                info = await update_info(check=True)
+                if info["behind"] > 0:
+                    log.info("auto-update: %s new commit(s), updating", info["behind"])
+                    await start_update()
+        except Exception as exc:
+            log.warning("auto-update check failed: %s", exc)
+        await asyncio.sleep(AUTO_UPDATE_INTERVAL)
+
+
+async def update_get_h(request: web.Request) -> web.Response:
+    return web.json_response(await update_info(check=request.query.get("check") == "1"))
+
+
+async def update_post_h(request: web.Request) -> web.Response:
+    if not await start_update():
+        return json_error(500, "Could not start the update")
+    return web.json_response({"ok": True, "state": "running"})
+
+
+async def update_auto_h(request: web.Request) -> web.Response:
+    enabled = bool((await read_json(request)).get("enabled"))
+    st = load_state()
+    st["autoUpdate"] = enabled
+    save_state(st)
+    return web.json_response({"ok": True, "autoUpdate": enabled})
+
+
+# --------------------------------------------------------------------------
 # App
 # --------------------------------------------------------------------------
 
@@ -1011,13 +1140,18 @@ def build_app() -> web.Application:
     app.router.add_post("/api/files/delete", files_delete)
     app.router.add_post("/api/files/open", files_open)
     app.router.add_post("/api/terminal/new", terminal_new)
+    app.router.add_get("/api/update", update_get_h)
+    app.router.add_post("/api/update", update_post_h)
+    app.router.add_post("/api/update/auto", update_auto_h)
     app.router.add_get("/{tail:.*}", spa)
 
     async def start_bg(app: web.Application) -> None:
         app["status_task"] = asyncio.create_task(control.status_loop())
+        app["update_task"] = asyncio.create_task(auto_update_loop())
 
     async def stop_bg(app: web.Application) -> None:
         app["status_task"].cancel()
+        app["update_task"].cancel()
 
     app.on_startup.append(start_bg)
     app.on_cleanup.append(stop_bg)

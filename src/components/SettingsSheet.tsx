@@ -4,6 +4,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { AppSettings } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { DEFAULT_SETTINGS } from '../utils/storage';
+import { UpdateSection } from './UpdateSection';
 
 interface SettingsSheetProps {
   isOpen: boolean;
@@ -215,6 +216,10 @@ export function SettingsSheet({
               />
             </div>
           </div>
+
+          <div className="h-px bg-white/[0.06]" />
+
+          <UpdateSection backendUrl={settings.backendUrl} />
 
           {/* PWA Install Action */}
           {!isInstalled && (isInstallable || isIOS) && (
