@@ -1,0 +1,6 @@
+{
+  "name": "xlab-remote",
+  "description": "Mobile-first HTPC TV remote, touchpad, air mouse, file browser, and live terminal PWA for Linux Fedora KDE Plasma Bigscreen.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
