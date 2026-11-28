@@ -98,8 +98,8 @@ REMOTE_KEYS = {
 # Use key names or combos like "ctrl+right"; empty = send the media key.
 MEDIA_FALLBACK = {
     "playpause": env("XLAB_MEDIA_PLAYPAUSE_KEY", "space"),
-    "next": env("XLAB_MEDIA_NEXT_KEY", "KEY_NEXTSONG"),
-    "previous": env("XLAB_MEDIA_PREVIOUS_KEY", "KEY_PREVIOUSSONG"),
+    "next": env("XLAB_MEDIA_NEXT_KEY", "right"),
+    "previous": env("XLAB_MEDIA_PREVIOUS_KEY", "left"),
 }
 
 ALLOWED_NETS = []
