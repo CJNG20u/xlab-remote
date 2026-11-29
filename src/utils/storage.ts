@@ -13,6 +13,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   naturalScrolling: true,
   airMouseSensitivity: 1.2,
   terminalFontSize: 13,
+  keyboardMode: 'dev',
+  keyboardHeight: 330,
+  showKeyPreview: true,
+  showSnippets: true,
 };
 
 export const DEFAULT_SNIPPETS: TerminalSnippet[] = [
@@ -69,6 +73,18 @@ export function loadSettings(): AppSettings {
         typeof parsed.terminalFontSize === 'number' && Number.isFinite(parsed.terminalFontSize)
           ? Math.min(24, Math.max(9, Math.round(parsed.terminalFontSize)))
           : DEFAULT_SETTINGS.terminalFontSize,
+      keyboardMode:
+        parsed.keyboardMode === 'dev' || parsed.keyboardMode === 'native' || parsed.keyboardMode === 'hidden'
+          ? parsed.keyboardMode
+          : DEFAULT_SETTINGS.keyboardMode,
+      keyboardHeight:
+        typeof parsed.keyboardHeight === 'number' && Number.isFinite(parsed.keyboardHeight)
+          ? Math.min(400, Math.max(200, Math.round(parsed.keyboardHeight)))
+          : DEFAULT_SETTINGS.keyboardHeight,
+      showKeyPreview:
+        typeof parsed.showKeyPreview === 'boolean' ? parsed.showKeyPreview : DEFAULT_SETTINGS.showKeyPreview,
+      showSnippets:
+        typeof parsed.showSnippets === 'boolean' ? parsed.showSnippets : DEFAULT_SETTINGS.showSnippets,
     };
   } catch {
     return DEFAULT_SETTINGS;

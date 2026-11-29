@@ -5,9 +5,12 @@ import {
   Bookmark,
   ClipboardCopy,
   Copy,
+  Keyboard,
+  KeyboardOff,
   Minus,
   Plus,
   RotateCcw,
+  Smartphone,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +24,9 @@ import {
   saveTerminalSession,
 } from '../utils/storage';
 import { SnippetsSheet } from './terminal/SnippetsSheet';
+import { DevKeyboard } from '../keyboard/DevKeyboard';
+import { DEFAULT_PC_6ROW_LAYOUT, DEFAULT_QUICK_BAR_ITEMS } from '../keyboard/layouts';
+import { QuickBar } from '../keyboard/QuickBar';
 
 interface TerminalTabProps {
   settings: AppSettings;
@@ -109,6 +115,8 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       setToast((cur) => (cur === msg ? null : cur));
     }, 2000);
   }, []);
+  const keyboardModeRef = useRef(settings.keyboardMode);
+  keyboardModeRef.current = settings.keyboardMode;
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
 
@@ -322,7 +330,8 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       textarea.setAttribute('autocapitalize', 'none');
       textarea.setAttribute('autocomplete', 'off');
       textarea.setAttribute('spellcheck', 'false');
-      textarea.setAttribute('inputmode', 'text');
+      // Dev keyboard / hidden: inputmode none keeps the Android keyboard from popping up.
+      textarea.setAttribute('inputmode', keyboardModeRef.current === 'native' ? 'text' : 'none');
     }
 
     termRef.current = term;
@@ -921,10 +930,32 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
     }
   };
 
-  const sendSpecialKey = (seq: string) => {
+  // Dev keyboard / quick bar output: same path as typing, so "Copy last" still tracks Enter.
+  const sendFromKeyboard = useCallback(
+    (seq: string) => {
+      applyStickyModifiersAndSend(seq);
+    },
+    [applyStickyModifiersAndSend]
+  );
+
+  // Keep the Android keyboard in step with the mode (same as xlab-bash's keyboard switch).
+  useEffect(() => {
+    const textarea = containerRef.current?.querySelector('textarea.xterm-helper-textarea') as HTMLTextAreaElement | null;
+    if (textarea) {
+      textarea.setAttribute('inputmode', settings.keyboardMode === 'native' ? 'text' : 'none');
+      if (settings.keyboardMode !== 'native') textarea.blur();
+    }
+    window.setTimeout(() => {
+      if (settings.keyboardMode === 'native') termRef.current?.focus();
+      fitTerminal();
+    }, 60);
+  }, [settings.keyboardMode, settings.keyboardHeight, fitTerminal]);
+
+  const cycleKeyboardMode = () => {
     triggerHaptic(10);
-    applyStickyModifiersAndSend(seq);
-    focusTerminal();
+    const order: AppSettings['keyboardMode'][] = ['dev', 'native', 'hidden'];
+    const next = order[(order.indexOf(settings.keyboardMode) + 1) % order.length];
+    onUpdateSettings({ ...settings, keyboardMode: next });
   };
 
   return (
@@ -961,6 +992,33 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={cycleKeyboardMode}
+            className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium flex items-center gap-1 whitespace-nowrap transition ${
+              settings.keyboardMode === 'dev'
+                ? 'btn-accent-soft'
+                : settings.keyboardMode === 'native'
+                ? 'bg-[#1E232E] border-white/[0.12] text-[#E5E9F0]'
+                : 'bg-[#161922] border-white/[0.07] text-[#8E98A8]'
+            }`}
+            aria-label="Switch keyboard"
+            title="Dev keyboard / Phone keyboard / Hidden"
+          >
+            {settings.keyboardMode === 'dev' ? (
+              <>
+                <Keyboard className="w-3.5 h-3.5" />
+                <span>Dev</span>
+              </>
+            ) : settings.keyboardMode === 'native' ? (
+              <>
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Phone</span>
+              </>
+            ) : (
+              <KeyboardOff className="w-3.5 h-3.5" />
+            )}
+          </button>
 
           <button
             type="button"
@@ -1121,71 +1179,34 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
         </div>
       )}
 
-      {/* Horizontally Scrollable Extra Key Bar above phone keyboard */}
-      <div className="px-2 py-1.5 bg-[#0E1016] border-t border-white/[0.07] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-        {[
-          { label: 'Esc', onPress: () => sendSpecialKey('\x1b') },
-          { label: 'Tab', onPress: () => sendSpecialKey('\t') },
-          {
-            label: 'Ctrl',
-            active: ctrlActive,
-            onPress: () => {
-              triggerHaptic(10);
-              setCtrlActive((v) => !v);
-              focusTerminal();
-            },
-          },
-          {
-            label: 'Alt',
-            active: altActive,
-            onPress: () => {
-              triggerHaptic(10);
-              setAltActive((v) => !v);
-              focusTerminal();
-            },
-          },
-          { label: '↑', onPress: () => sendSpecialKey('\x1b[A') },
-          { label: '↓', onPress: () => sendSpecialKey('\x1b[B') },
-          { label: '←', onPress: () => sendSpecialKey('\x1b[D') },
-          { label: '→', onPress: () => sendSpecialKey('\x1b[C') },
-          { label: 'Home', onPress: () => sendSpecialKey('\x1b[H') },
-          { label: 'End', onPress: () => sendSpecialKey('\x1b[F') },
-          { label: 'PgUp', onPress: () => sendSpecialKey('\x1b[5~') },
-          { label: 'PgDn', onPress: () => sendSpecialKey('\x1b[6~') },
-          { label: '|', onPress: () => sendSpecialKey('|') },
-          { label: '~', onPress: () => sendSpecialKey('~') },
-          { label: '/', onPress: () => sendSpecialKey('/') },
-          { label: '-', onPress: () => sendSpecialKey('-') },
-          { label: 'Ctrl+C', onPress: () => sendSpecialKey('\x03') },
-          { label: 'Ctrl+D', onPress: () => sendSpecialKey('\x04') },
-          { label: 'Ctrl+L', onPress: () => sendSpecialKey('\x0c') },
-          { label: 'Paste', onPress: () => void handlePasteButton() },
-          {
-            label: 'Copy',
-            onPress: () => {
-              if (termRef.current?.hasSelection()) {
-                void handleCopySelection();
-              } else {
-                void handleCopyLastOutput();
-              }
-            },
-          },
-        ].map((btn) => (
-          <button
-            key={btn.label}
-            type="button"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={btn.onPress}
-            className={`min-h-[42px] min-w-[44px] px-3 rounded-xl border text-xs font-mono-tabular font-medium whitespace-nowrap shrink-0 transition-colors ${
-              btn.active
-                ? 'bg-[#4F8EF7] border-[#77AAFF] text-white'
-                : 'bg-[#171A23] border-white/[0.08] text-[#E5E9F0] active:bg-[#232836]'
-            }`}
-          >
-            {btn.label}
-          </button>
-        ))}
-      </div>
+      {/* Quick bar + Dev keyboard (same as xlab-bash) */}
+      {settings.keyboardMode !== 'hidden' && (
+        <QuickBar
+          items={DEFAULT_QUICK_BAR_ITEMS}
+          snippets={snippets}
+          showSnippets={settings.showSnippets}
+          hapticEnabled={settings.hapticsEnabled}
+          onSendSequence={sendFromKeyboard}
+          onOpenSnippetsSettings={() => setSnippetsOpen(true)}
+          onPaste={() => void handlePasteButton()}
+          onCopy={() => {
+            if (termRef.current?.hasSelection()) {
+              void handleCopySelection();
+            } else {
+              void handleCopyLastOutput();
+            }
+          }}
+        />
+      )}
+      {settings.keyboardMode === 'dev' && (
+        <DevKeyboard
+          layout={DEFAULT_PC_6ROW_LAYOUT}
+          height={settings.keyboardHeight}
+          hapticEnabled={settings.hapticsEnabled}
+          showKeyPreview={settings.showKeyPreview}
+          onSendSequence={sendFromKeyboard}
+        />
+      )}
 
       {/* Confirm New Session Modal */}
       {confirmNewSession && (

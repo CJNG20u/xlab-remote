@@ -61,6 +61,11 @@ export interface AppSettings {
   naturalScrolling: boolean;
   airMouseSensitivity: number;
   terminalFontSize: number;
+  /** Terminal keyboard: dev = built-in virtual keyboard, native = phone keyboard, hidden = none. */
+  keyboardMode: 'dev' | 'native' | 'hidden';
+  keyboardHeight: number;
+  showKeyPreview: boolean;
+  showSnippets: boolean;
 }
 
 export interface TerminalSnippet {

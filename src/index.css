@@ -99,3 +99,58 @@
   background-color: rgba(79, 142, 247, 0.45);
   color: transparent;
 }
+
+/*
+ * Virtual (Dev) keyboard — same keyboard as xlab-bash, in xlab-remote's blue.
+ */
+:root {
+  --accent: #4F8EF7;
+  --accent-hover: #3F7FE8;
+  --accent-fg: #FFFFFF;
+  --accent-text: #77AAFF;
+  --accent-soft: rgba(79, 142, 247, 0.16);
+  --accent-border: rgba(79, 142, 247, 0.45);
+}
+
+.font-mono-term {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-accent-soft {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+}
+
+.text-accent {
+  color: var(--accent-text);
+}
+
+.border-accent {
+  border-color: var(--accent-border);
+}
+
+.bg-accent-solid {
+  background-color: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+
+.active-accent:active {
+  background-color: var(--accent) !important;
+  color: var(--accent-fg) !important;
+  border-color: var(--accent) !important;
+}
+
+/* No double-tap zoom, text selection or long-press menu on keyboard keys */
+.dev-key {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

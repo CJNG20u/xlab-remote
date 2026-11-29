@@ -220,6 +220,85 @@ export function SettingsSheet({
 
           <div className="h-px bg-white/[0.06]" />
 
+          {/* Terminal keyboard (same Dev Keyboard as xlab-bash) */}
+          <div className="space-y-3">
+            <div>
+              <div className="text-sm font-medium text-[#E5E9F0]">Terminal keyboard</div>
+              <div className="text-xs text-[#7B8496]">
+                Dev keyboard is built in and keeps the Android keyboard away
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { value: 'dev', label: 'Dev keyboard' },
+                  { value: 'native', label: 'Phone keyboard' },
+                  { value: 'hidden', label: 'Hidden' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(10);
+                    update('keyboardMode', opt.value);
+                  }}
+                  className={`min-h-[44px] rounded-xl border text-xs font-medium transition ${
+                    settings.keyboardMode === opt.value
+                      ? 'bg-[#1D2433] border-[#4F8EF7]/60 text-white'
+                      : 'bg-[#14171E] border-white/[0.07] text-[#A8B1C2]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-[#E5E9F0]">Dev keyboard height</span>
+                <span className="font-mono-tabular text-xs text-[#9AA3B5]">{settings.keyboardHeight}px</span>
+              </div>
+              <input
+                type="range"
+                min={200}
+                max={400}
+                step={4}
+                value={settings.keyboardHeight}
+                onChange={(e) => update('keyboardHeight', parseInt(e.target.value, 10))}
+                className="w-full h-2 accent-[#4F8EF7] cursor-pointer"
+              />
+            </div>
+
+            <label className="flex items-center justify-between min-h-[48px] cursor-pointer">
+              <div>
+                <div className="text-sm font-medium text-[#E5E9F0]">Key preview</div>
+                <div className="text-xs text-[#7B8496]">Show the pressed key above your finger</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.showKeyPreview}
+                onChange={(e) => update('showKeyPreview', e.target.checked)}
+                className="w-5 h-5 accent-[#4F8EF7] rounded cursor-pointer"
+              />
+            </label>
+
+            <label className="flex items-center justify-between min-h-[48px] cursor-pointer">
+              <div>
+                <div className="text-sm font-medium text-[#E5E9F0]">Snippets above keyboard</div>
+                <div className="text-xs text-[#7B8496]">A swipeable row of your snippets (tap runs one)</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.showSnippets}
+                onChange={(e) => update('showSnippets', e.target.checked)}
+                className="w-5 h-5 accent-[#4F8EF7] rounded cursor-pointer"
+              />
+            </label>
+          </div>
+
+          <div className="h-px bg-white/[0.06]" />
+
           <UpdateSection backendUrl={settings.backendUrl} />
           <WakeSetup />
 

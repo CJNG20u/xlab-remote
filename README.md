@@ -25,6 +25,7 @@ xlab-remote turns your phone into a remote for a home theater PC running Fedora 
 - **Store**: browse, search, install, update, uninstall and open Flathub apps on the TV: Stremio, Kodi, Plex, Jellyfin, Steam, Heroic, RetroArch, emulators, Moonlight, Spotify and more. Apps install for your user, so no password is needed.
 - **Files**: browse, upload, download, rename, delete, and open files on the TV.
 - **Terminal**: a real shell on the HTPC that keeps running when your phone disconnects (tmux under the hood), with Android copy and paste.
+  It has the same built-in Dev keyboard as xlab-bash (big keys, sticky Ctrl/Alt/Shift, 123 and #+= pages, hold-to-repeat, swipe the space bar to move the cursor) with a quick bar and snippets row above it, so the Android keyboard never gets in the way. Switch between Dev, Phone and Hidden from the terminal toolbar or in Settings.
 
 ## How it works
 
