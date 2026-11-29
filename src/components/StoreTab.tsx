@@ -62,7 +62,7 @@ function AppIcon({ app, backendUrl, size = 56 }: { app: StoreApp; backendUrl: st
       className="shrink-0 rounded-2xl overflow-hidden flex items-center justify-center bg-[#1A1D24] border border-white/[0.06]"
       style={{ width: size, height: size }}
     >
-      {failed ? (
+      {failed || app.id.startsWith("native:") ? (
         <span
           className="w-full h-full flex items-center justify-center text-lg font-semibold text-white"
           style={{ background: `hsl(${hue} 45% 32%)` }}
@@ -254,7 +254,13 @@ export function StoreTab({ backendUrl }: StoreTabProps) {
   const doAction = async (app: StoreApp, action: 'install' | 'uninstall' | 'update' | 'launch') => {
     triggerHaptic(14);
     try {
-      await post(`/api/store/${action}`, { id: app.id });
+      const native = app.id.startsWith("native:");
+      await post(native ? `/api/store/native/${action}` : `/api/store/${action}`, { id: app.id });
+      if (native && action === "uninstall") {
+        showToast("Review and confirm removal on the TV");
+        setSelected(null);
+        return;
+      }
       if (action === 'launch') {
         showToast(`Opening ${app.name} on TV`);
         setSelected(null);
@@ -359,7 +365,7 @@ export function StoreTab({ backendUrl }: StoreTabProps) {
             {app.job?.state === 'failed' ? (
               <span className="text-[#FCA5A5]">{app.job.message}</span>
             ) : (
-              app.summary || app.version || app.id
+              `${app.installation === "Native" ? "Native · " : ""}${app.summary || app.version || app.id}`
             )}
           </div>
           {busy(app) && (
@@ -498,7 +504,7 @@ export function StoreTab({ backendUrl }: StoreTabProps) {
             )}
             {installed.map((a) => renderRow(a))}
             {!loading && installed.length === 0 && (
-              <p className="text-sm text-[#7B8496] text-center py-10">No Flatpak apps installed yet.</p>
+              <p className="text-sm text-[#7B8496] text-center py-10">No desktop apps installed yet.</p>
             )}
           </div>
         )}
@@ -548,7 +554,7 @@ export function StoreTab({ backendUrl }: StoreTabProps) {
             ) : sel.installed ? (
               confirmRemove ? (
                 <div className="space-y-2">
-                  <p className="text-sm text-[#E5E9F0]">Uninstall {sel.name} from the TV?</p>
+                  <p className="text-sm text-[#E5E9F0]">Uninstall {sel.name} from the TV? {sel.installation === "Native" && "Review the package transaction on the TV. Only explicitly enabled RPMs can be removed."}</p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
