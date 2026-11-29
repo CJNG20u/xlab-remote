@@ -49,3 +49,13 @@ Validate Caddy before reloading. Use the real site origin in the matcher. Use sa
 ## Fedora
 
 Check Ethernet wake support with ethtool and enable magic-packet wake in the active NetworkManager Ethernet profile if needed. Test from the LXC first. BIOS support alone does not guarantee wake from shutdown.
+
+## Optional SSH setup wizard
+
+Install python3-paramiko in the TV backend's Python environment. Set these environment variables for the user service temporarily:
+```ini
+XLAB_WAKE_SETUP=1
+XLAB_WAKE_SETUP_HOST=YOUR_VPS_IP
+XLAB_WAKE_SETUP_ORIGIN=https://YOUR_REMOTE_HOSTNAME
+```
+Restart the user service. Only enable this on an authenticated HTTPS site with direct backend access restricted to trusted peers. Obtain the VPS SSH host fingerprint independently from its console (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub). Use a dedicated temporary SSH key if possible. In Settings > Wake-on-LAN setup, paste the key, enter the verified fingerprint and the LXC address and matching 64-character hex wake token. The wizard stages xlab-wake.caddy in the VPS SSH user's home, without overwriting an existing file. It does not install the LXC service, deploy the frontend, or modify/reload Caddy. Review the fragment privately (it contains the token), move it to a restricted location readable by Caddy, import it inside the existing authenticated site, validate and reload Caddy. Remove the staging copy. Disable XLAB_WAKE_SETUP and restart the TV service immediately after setup. Revoke the temporary SSH key. Test the Power On button from shutdown. Never paste private keys into logs or GitHub.
