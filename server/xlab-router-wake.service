@@ -1,0 +1,14 @@
+[Unit]
+Description=xlab-remote OpenWrt wake endpoint
+After=network-online.target
+[Service]
+User=xlab-wake
+EnvironmentFile=/etc/xlab-router-wake/config
+ExecStart=/usr/bin/python3 /opt/xlab-router-wake/router_wake.py
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target
