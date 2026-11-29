@@ -152,3 +152,7 @@ npm run dev       # front end on :3000, proxies /api and /ws to the backend
 ```
 
 Production build output goes to `dist/`, which the backend serves.
+
+### Verifying updates
+
+For Docker gateway deployments, the in-app version reports the Fedora backend commit. Verify the gateway checkout separately to confirm both components are current.
