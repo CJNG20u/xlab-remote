@@ -22,6 +22,7 @@ from pathlib import Path
 from aiohttp import web
 
 import bigscreen
+import native_apps
 
 log = logging.getLogger("xlab-remote.store")
 
@@ -402,6 +403,8 @@ async def installed_h(request: web.Request) -> web.Response:
         v = app_view(app_id, installed)
         v["updateAvailable"] = app_id in upd
         apps.append(v)
+    apps.extend(await native_apps.listing())
+    apps.sort(key=lambda a: a["name"].casefold())
     return web.json_response({"apps": apps, "updates": len(upd)})
 
 
@@ -484,7 +487,11 @@ def setup(app: web.Application, spawn_detached) -> None:
             return _err(500, "Could not launch")
         return web.json_response({"ok": True})
 
+    async def native_h(request: web.Request) -> web.Response:
+        return await native_apps.action(request, request.match_info["verb"], spawn_detached)
+
     r = app.router
+    r.add_post("/api/store/native/{verb:launch|uninstall}", native_h)
     r.add_get("/api/store/featured", featured_h)
     r.add_get("/api/store/search", search_h)
     r.add_get("/api/store/installed", installed_h)
