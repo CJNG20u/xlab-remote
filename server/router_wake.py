@@ -69,9 +69,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply({"ok":True})
             elif route == "/api/wake/config/prepare":
                 n = int(self.headers.get("Content-Length","0"))
-                if not 0 < n <= 4096:
+                if not 0 < n <= 32768:
                     raise ValueError()
-                d = validate(json.loads(self.rfile.read(n)))
+                payload = json.loads(self.rfile.read(n))
+                d = validate(payload)
                 folder = Path(tempfile.mkdtemp(dir=STATE))
                 key = str(folder/"key")
                 known = str(folder/"known_hosts")
@@ -80,8 +81,19 @@ class Handler(BaseHTTPRequestHandler):
                 fingerprint = run(["/usr/bin/ssh-keygen","-lf",known]).split()[1]
                 if not hmac.compare_digest(fingerprint,d["pin"]):
                     raise ValueError()
-                run(["/usr/bin/ssh-keygen","-q","-t","ed25519","-N","","-f",key])
-                pub = Path(key+".pub").read_text().strip()
+                existing = payload.get("privateKey", "")
+                if existing:
+                    if not isinstance(existing, str) or len(existing) > 16000 or not existing.startswith("-----BEGIN OPENSSH PRIVATE KEY-----"):
+                        raise ValueError()
+                    fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "w") as f:
+                        f.write(existing.strip()+"\n")
+                    pub = run(["/usr/bin/ssh-keygen","-y","-P","","-f",key]).strip()
+                    if not pub.startswith("ssh-ed25519 "):
+                        raise ValueError()
+                else:
+                    run(["/usr/bin/ssh-keygen","-q","-t","ed25519","-N","","-f",key])
+                    pub = Path(key+".pub").read_text().strip()
                 d.update(key=key,known=known,tested=False,public='command="/usr/bin/etherwake -i '+d["iface"]+' '+d["mac"]+'",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty '+pub)
                 write(DRAFT,d)
                 self.reply(public(d))
