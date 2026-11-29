@@ -10,7 +10,6 @@
 
 xlab-remote turns your phone into a remote for a home theater PC running Fedora KDE with Plasma Bigscreen. It runs on your HTPC and opens as an installable web app (PWA) on your phone.
 
-  <img width="490" height="1012" alt="image" src="https://github.com/user-attachments/assets/82084184-76a9-4ff4-9569-6eabe3b1d28c" />
 
 
 ## Why xlab-remote?
@@ -92,6 +91,18 @@ Edit `/opt/xlab-remote/.env`, then `systemctl --user restart xlab-remote`:
 | `XLAB_KEY_BACK` | `KEY_ESC` | Key sent by Back |
 | `XLAB_HOME_ACTION` | `show_desktop` | Home: go to the home screen with your apps (or a key/combo like `meta+d`) |
 | `XLAB_MENU_KEY` | `KEY_LEFTMETA` | Menu: opens the Bigscreen side panel |
+
+## Always-online Docker gateway (optional)
+
+For remote power-on while the HTPC is shut down, run the gateway on an always-on Linux machine, such as a Docker-enabled Proxmox CT or VM. Fedora still hosts the desktop control backend. The gateway serves the PWA and runs the router wake service; an authenticated HTTPS reverse proxy can reach it over a private network or WireGuard.
+
+```text
+Phone -> HTTPS / mTLS reverse proxy -> private Docker gateway
+                                      |-> Fedora backend (API/WebSocket)
+                                      |-> OpenWrt (restricted SSH wake)
+```
+
+See [Docker and Wake-on-LAN deployment](deploy/wake-on-lan.md) for configuration, firewall restrictions, Caddy routing, key setup, updates and verification.
 
 ## Upgrade
 
