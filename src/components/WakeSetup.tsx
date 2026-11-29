@@ -1,36 +1,52 @@
 import { useState } from 'react';
 
+type Draft = {host:string; mac:string; iface:string; pin:string; public:string; tested:boolean};
 export function WakeSetup() {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [router, setRouter] = useState('');
-  const [mac, setMac] = useState('');
-  const [iface, setIface] = useState('br-lan');
-  const valid = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(router) && router.split('.').every(n => Number(n) <= 255) && /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac) && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(iface);
-  const config = 'XLAB_ROUTER_IP=' + router + '\nXLAB_WOL_MAC=' + mac + '\nXLAB_WOL_INTERFACE=' + iface;
+  const [editing,setEditing] = useState(false);
+  const [host,setHost] = useState('');
+  const [mac,setMac] = useState('');
+  const [iface,setIface] = useState('br-lan');
+  const [pin,setPin] = useState('');
+  const [draft,setDraft] = useState<Draft|null>(null);
+  const [busy,setBusy] = useState(false);
+  const [message,setMessage] = useState('');
+  async function api(action:string, body?:object) {
+    const res = await fetch('/api/wake'+(action ? '/config/'+action : ''), {method:'POST',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body || {})});
+    if (res.status===204) return {};
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    return data;
+  }
+  async function act(fn:()=>Promise<void>) {
+    setBusy(true);setMessage('');
+    try {await fn();} catch(e) {setMessage(e instanceof Error ? e.message : 'Request failed');} finally {setBusy(false);}
+  }
+  function fill(d:Draft|null) {
+    setHost(d?.host || '');setMac(d?.mac || '');setIface(d?.iface || 'br-lan');setPin(d?.pin || '');
+  }
+  const cls='w-full p-3 rounded-xl bg-[#1A1D24] text-white';
   return <section className="space-y-3">
-    <h3 className="text-sm font-medium text-white">OpenWrt Wake-on-LAN</h3>
-    <p className="text-xs text-[#9AA3B5]">The VPS sends a wake packet through your OpenWrt router. Configure the dedicated SSH key and router MAC on the VPS first.</p>
-    <button type="button" className="w-full p-3 rounded-xl bg-[#1A1D24] text-white" onClick={() => setEditing(!editing)}>{editing ? 'Close editor' : 'Edit configuration'}</button>
+    <h3 className="text-sm font-medium">OpenWrt Wake-on-LAN</h3>
+    <button className={cls} disabled={busy} onClick={()=>act(async()=>{const s=await api('status');setDraft(s.draft);fill(s.draft || s.active);setEditing(true);})}>Edit configuration</button>
     {editing && <div className="space-y-2">
-      <p className="text-xs text-[#9AA3B5]">Enter corrected values. This generates VPS configuration; it does not change the server automatically.</p>
-      <label className="block text-sm">Router IPv4<input className="block w-full p-2 bg-[#1A1D24]" value={router} onChange={e => setRouter(e.target.value)} /></label>
-      <label className="block text-sm">TV MAC<input className="block w-full p-2 bg-[#1A1D24]" value={mac} onChange={e => setMac(e.target.value)} /></label>
-      <label className="block text-sm">LAN interface<input className="block w-full p-2 bg-[#1A1D24]" value={iface} onChange={e => setIface(e.target.value)} /></label>
-      <button type="button" onClick={() => {setRouter(''); setMac(''); setIface('br-lan'); setMessage('');}}>Reset fields</button>
-      {valid && <><pre className="whitespace-pre-wrap text-xs select-all">{config}</pre><p className="text-xs">On the VPS, edit /etc/xlab-router-wake/config with these values, preserving XLAB_WOL_TOKEN. Update the forced command in the router authorized_keys if MAC or interface changed. Restart with sudo systemctl restart xlab-router-wake.</p></>}
-      <a className="block text-sm underline" href="https://github.com/CJNG20u/xlab-remote/blob/main/deploy/openwrt-wake.md" target="_blank" rel="noreferrer">Deployment and SSH key instructions</a>
+      <button className={cls} disabled={busy} onClick={()=>act(async()=>{await api('reset');setDraft(null);fill(null);setMessage('Setup reset. Saved configuration unchanged.');})}>Reset setup</button>
+      <fieldset disabled={busy || !!draft} className="space-y-2">
+        <label className="block">Router IPv4<input className={cls} value={host} onChange={e=>setHost(e.target.value)}/></label>
+        <label className="block">TV MAC<input className={cls} value={mac} onChange={e=>setMac(e.target.value)}/></label>
+        <label className="block">LAN interface<input className={cls} value={iface} onChange={e=>setIface(e.target.value)}/></label>
+        <label className="block">Router SSH host fingerprint<input className={cls} placeholder="SHA256:..." value={pin} onChange={e=>setPin(e.target.value)}/></label>
+      </fieldset>
+      {!draft && <button className={cls} disabled={busy || !host || !mac || !pin} onClick={()=>act(async()=>{setDraft(await api('prepare',{host,mac,iface,pin}));setMessage('Install the public key on OpenWrt before testing.');})}>Generate new SSH key</button>}
+      {draft && <>
+        <p className="text-xs">Append this entire line to /etc/dropbear/authorized_keys on OpenWrt. Verify forced-command restrictions are supported.</p>
+        <textarea className={cls} readOnly value={draft.public} rows={5}/>
+        <button className={cls} disabled={busy} onClick={()=>act(async()=>{await navigator.clipboard.writeText(draft.public);setMessage('Public key copied');})}>Copy public key</button>
+        <button className={cls} disabled={busy} onClick={()=>act(async()=>{setDraft({...draft,tested:false});setDraft(await api('test'));setMessage('SSH and wake command succeeded. Verify TV boots.');})}>Test SSH and Wake-on-LAN</button>
+        <button className={cls} disabled={busy || !draft.tested} onClick={()=>act(async()=>{await api('save');setDraft(null);setEditing(false);setMessage('Configuration saved');})}>Save configuration</button>
+      </>}
+      <button className={cls} disabled={busy} onClick={()=>setEditing(false)}>Close</button>
     </div>}
-    <button type="button" disabled={busy} className="w-full p-3 rounded-xl bg-[#1A1D24] text-white" onClick={async () => {
-      setBusy(true);
-      setMessage('');
-      try {
-        const res = await fetch('/api/wake', {method:'POST', credentials:'same-origin', redirect:'error'});
-        setMessage(res.status === 204 ? 'Wake command accepted by router. Check whether the TV boots.' : 'Wake failed. Check VPS service and router SSH configuration.');
-      } catch { setMessage('Could not reach wake endpoint'); }
-      finally { setBusy(false); }
-    }}>{busy ? 'Testing…' : 'Test Wake-on-LAN'}</button>
-    {message && <p role="status" className="text-sm text-[#D8DEE9]">{message}</p>}
+    <button className={cls} disabled={busy} onClick={()=>act(async()=>{await api('');setMessage('Wake command accepted. Check TV.');})}>Test saved Wake-on-LAN</button>
+    {message && <p role="status" className="text-sm">{message}</p>}
   </section>;
 }
