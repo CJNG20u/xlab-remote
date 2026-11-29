@@ -10,6 +10,9 @@
 
 xlab-remote turns your phone into a remote for a home theater PC running Fedora KDE with Plasma Bigscreen. It runs on your HTPC and opens as an installable web app (PWA) on your phone.
 
+<img width="490" height="1012" alt="image" src="https://github.com/user-attachments/assets/82084184-76a9-4ff4-9569-6eabe3b1d28c" />
+
+
 ## Why xlab-remote?
 
 - **Navigate from the couch.** Use a D-pad for TV menus, a touchpad or gyro air mouse for desktop apps, and your phone keyboard for typing.
