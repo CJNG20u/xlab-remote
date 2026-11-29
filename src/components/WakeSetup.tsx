@@ -13,8 +13,12 @@ export function WakeSetup() {
   async function api(action:string, body?:object) {
     const res = await fetch('/api/wake'+(action ? '/config/'+action : ''), {method:'POST',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body || {})});
     if (res.status===204) return {};
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Request failed');
+    const type = res.headers.get('content-type') || '';
+    if (!type.includes('application/json')) {
+      throw new Error(`Wake service returned HTTP ${res.status} instead of JSON. Check VPS Caddy routing for /api/wake/config/* and update the VPS wake service.`);
+    }
+    const data = await res.json().catch(() => { throw new Error('Wake service returned invalid JSON. Check the VPS service.'); });
+    if (!res.ok) throw new Error(data.error || `Wake request failed (HTTP ${res.status})`);
     return data;
   }
   async function act(fn:()=>Promise<void>) {
@@ -27,8 +31,9 @@ export function WakeSetup() {
   const cls='w-full p-3 rounded-xl bg-[#1A1D24] text-white';
   return <section className="space-y-3">
     <h3 className="text-sm font-medium">OpenWrt Wake-on-LAN</h3>
-    <button className={cls} disabled={busy} onClick={()=>act(async()=>{const s=await api('status');setDraft(s.draft);fill(s.draft || s.active);setEditing(true);})}>Edit configuration</button>
+    <button className={cls} disabled={busy} onClick={()=>act(async()=>{setEditing(true);const s=await api('status');setDraft(s.draft || null);fill(s.draft || s.active);})}>Edit configuration</button>
     {editing && <div className="space-y-2">
+      <button className={cls} disabled={busy} onClick={()=>act(async()=>{const s=await api('status');setDraft(s.draft || null);fill(s.draft || s.active);})}>Reload saved configuration</button>
       <button className={cls} disabled={busy} onClick={()=>act(async()=>{await api('reset');setDraft(null);fill(null);setMessage('Setup reset. Saved configuration unchanged.');})}>Reset setup</button>
       <fieldset disabled={busy || !!draft} className="space-y-2">
         <label className="block">Router IPv4<input className={cls} value={host} onChange={e=>setHost(e.target.value)}/></label>
