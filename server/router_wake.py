@@ -1,39 +1,108 @@
-"""Run on the always-on VPS, behind authenticated Caddy."""
-import os
-import re
-import subprocess
-import hmac
+"""Loopback-only VPS wake service; Caddy must authenticate every route."""
+import os, re, subprocess, hmac, json, ipaddress, tempfile, secrets
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
-import ipaddress
 
-HOST = str(ipaddress.IPv4Address(os.environ["XLAB_ROUTER_IP"]))
-MAC = os.environ["XLAB_WOL_MAC"]
-IFACE = os.environ.get("XLAB_WOL_INTERFACE", "br-lan")
 TOKEN = os.environ["XLAB_WOL_TOKEN"]
-if not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", MAC):
-    raise ValueError("Invalid MAC")
-if not re.fullmatch(r"[a-zA-Z0-9_.-]+", IFACE) or IFACE.startswith("-") or len(TOKEN) < 32:
-    raise ValueError("Invalid configuration")
+if len(TOKEN) < 32:
+    raise ValueError("Invalid token")
+STATE = Path("/var/lib/xlab-router-wake")
+ACTIVE = STATE / "active.json"
+DRAFT = STATE / "draft.json"
+
+def write(path, data):
+    fd, name = tempfile.mkstemp(dir=STATE)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f)
+    os.replace(name, path)
+
+def load(path):
+    return json.loads(path.read_text())
+
+def validate(d):
+    host = str(ipaddress.IPv4Address(d["host"]))
+    mac, iface, pin = d["mac"], d["iface"], d["pin"]
+    if not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac):
+        raise ValueError()
+    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", iface):
+        raise ValueError()
+    if not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", pin):
+        raise ValueError()
+    return dict(host=host, mac=mac, iface=iface, pin=pin)
+
+def run(args):
+    return subprocess.check_output(args, timeout=12, stderr=subprocess.DEVNULL, text=True)
+
+def wake(d):
+    subprocess.run(["/usr/bin/ssh", "-F", "/dev/null", "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes",
+        "-o", "UserKnownHostsFile="+d["known"], "-o", "ConnectTimeout=5",
+        "-i", d["key"], "root@"+d["host"], "/usr/bin/etherwake", "-i", d["iface"], d["mac"]],
+        timeout=12, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def public(d):
+    return {k:d[k] for k in ("host","mac","iface","pin","public","tested")}
 
 class Handler(BaseHTTPRequestHandler):
+    def reply(self, data, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Cache-Control","no-store")
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
     def do_POST(self):
-        if self.path != "/api/wake":
-            self.send_error(404)
-            return
-        if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
-            self.send_error(403)
+        if not hmac.compare_digest(self.headers.get("Authorization",""), "Bearer "+TOKEN):
+            self.reply({"error":"Forbidden"},403)
             return
         try:
-            subprocess.run(["/usr/bin/ssh", "-F", "/dev/null", "-o", "BatchMode=yes",
-                "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes",
-                "-o", "UserKnownHostsFile=/etc/xlab-router-wake/known_hosts",
-                "-o", "ConnectTimeout=5", "-i", "/etc/xlab-router-wake/id_ed25519",
-                "root@" + HOST, "/usr/bin/etherwake", "-i", IFACE, MAC],
-                timeout=12, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except (OSError, subprocess.SubprocessError):
-            self.send_error(503, "Router wake failed")
-            return
-        self.send_response(204)
-        self.end_headers()
+            route = self.path
+            if route == "/api/wake":
+                d = load(ACTIVE) if ACTIVE.exists() else dict(host=str(ipaddress.IPv4Address(os.environ["XLAB_ROUTER_IP"])),mac=os.environ["XLAB_WOL_MAC"],iface=os.environ.get("XLAB_WOL_INTERFACE","br-lan"),known="/etc/xlab-router-wake/known_hosts",key="/etc/xlab-router-wake/id_ed25519")
+                wake(d)
+                self.send_response(204)
+                self.end_headers()
+                return
+            if route == "/api/wake/config/status":
+                self.reply({"draft":public(load(DRAFT)) if DRAFT.exists() else None,"active":public(load(ACTIVE)) if ACTIVE.exists() else None})
+            elif route == "/api/wake/config/reset":
+                DRAFT.unlink(missing_ok=True)
+                self.reply({"ok":True})
+            elif route == "/api/wake/config/prepare":
+                n = int(self.headers.get("Content-Length","0"))
+                if not 0 < n <= 4096:
+                    raise ValueError()
+                d = validate(json.loads(self.rfile.read(n)))
+                folder = Path(tempfile.mkdtemp(dir=STATE))
+                key = str(folder/"key")
+                known = str(folder/"known_hosts")
+                scan = run(["/usr/bin/ssh-keyscan","-T","5","-t","ed25519",d["host"]])
+                Path(known).write_text(scan)
+                fingerprint = run(["/usr/bin/ssh-keygen","-lf",known]).split()[1]
+                if not hmac.compare_digest(fingerprint,d["pin"]):
+                    raise ValueError()
+                run(["/usr/bin/ssh-keygen","-q","-t","ed25519","-N","","-f",key])
+                pub = Path(key+".pub").read_text().strip()
+                d.update(key=key,known=known,tested=False,public='command="/usr/bin/etherwake -i '+d["iface"]+' '+d["mac"]+'",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty '+pub)
+                write(DRAFT,d)
+                self.reply(public(d))
+            elif route == "/api/wake/config/test":
+                d = load(DRAFT)
+                d["tested"] = False
+                write(DRAFT,d)
+                wake(d)
+                d["tested"] = True
+                write(DRAFT,d)
+                self.reply(public(d))
+            elif route == "/api/wake/config/save":
+                d = load(DRAFT)
+                if not d["tested"]:
+                    raise ValueError()
+                write(ACTIVE,d)
+                DRAFT.unlink()
+                self.reply({"ok":True})
+            else:
+                self.reply({"error":"Not found"},404)
+        except Exception:
+            self.reply({"error":"Operation failed. Verify router address, host fingerprint, authorized key and wake command."},400)
 
-HTTPServer(("127.0.0.1", 8766), Handler).serve_forever()
+HTTPServer(("127.0.0.1",8766),Handler).serve_forever()
