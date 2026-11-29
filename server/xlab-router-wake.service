@@ -3,6 +3,9 @@ Description=xlab-remote OpenWrt wake endpoint
 After=network-online.target
 [Service]
 User=xlab-wake
+StateDirectory=xlab-router-wake
+StateDirectoryMode=0700
+UMask=0077
 EnvironmentFile=/etc/xlab-router-wake/config
 ExecStart=/usr/bin/python3 /opt/xlab-router-wake/router_wake.py
 Restart=on-failure
