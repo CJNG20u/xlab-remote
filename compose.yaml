@@ -2,6 +2,9 @@ services:
   frontend:
     build: .
     restart: unless-stopped
+    environment:
+      XLAB_HTPC_HOST: "${XLAB_HTPC_HOST:?Set HTPC LAN address}"
+      XLAB_HTPC_PORT: "${XLAB_HTPC_PORT:-8765}"
     ports:
       - "${XLAB_BIND_IP:?Set CT LAN IP}:8080:8080"
   wake:
