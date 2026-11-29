@@ -75,6 +75,8 @@ export function RemoteTab({ sendMessage, status, backendUrl }: RemoteTabProps) {
   const [recentsOpen, setRecentsOpen] = useState(false);
   const [activeDir, setActiveDir] = useState<Direction | 'ok' | null>(null);
   const [powerOpen, setPowerOpen] = useState(false);
+  const [wakeBusy, setWakeBusy] = useState(false);
+  const [wakeStatus, setWakeStatus] = useState('');
   const [confirmPower, setConfirmPower] = useState<PowerAction | null>(null);
 
   const repeatTimeoutRef = useRef<number | null>(null);
@@ -566,6 +568,20 @@ export function RemoteTab({ sendMessage, status, backendUrl }: RemoteTabProps) {
 
             {!confirmPower ? (
               <div className="space-y-2.5">
+                <button type="button" disabled={wakeBusy} className="w-full min-h-[60px] rounded-2xl border border-emerald-500/30 text-emerald-300 disabled:opacity-50" onClick={async () => {
+                  setWakeBusy(true);
+                  setWakeStatus('');
+                  try {
+                    const res = await fetch('/api/wake', { method: 'POST', credentials: 'same-origin', redirect: 'error' });
+                    if (res.status !== 204) throw new Error('Wake endpoint unavailable');
+                    setWakeStatus('Wake packet sent. Waiting for the PC to boot.');
+                  } catch {
+                    setWakeStatus('Could not send wake packet. Check the wake helper and Caddy.');
+                  } finally {
+                    setWakeBusy(false);
+                  }
+                }}><Power className="w-5 h-5 inline mr-2" />{wakeBusy ? 'Sending…' : 'Power On'}</button>
+                {wakeStatus && <p role="status" className="text-sm text-[#C2C9D6]">{wakeStatus}</p>}
                 {POWER_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
                   return (
