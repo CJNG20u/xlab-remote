@@ -37,7 +37,7 @@ def wake(d):
     subprocess.run(["/usr/bin/ssh", "-F", "/dev/null", "-o", "BatchMode=yes",
         "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes",
         "-o", "UserKnownHostsFile="+d["known"], "-o", "ConnectTimeout=5",
-        "-i", d["key"], "root@"+d["host"], "/usr/bin/etherwake", "-i", d["iface"], d["mac"]],
+        "-i", d["key"], "root@"+d["host"], "/usr/bin/etherwake", "-b", "-i", d["iface"], d["mac"]],
         timeout=12, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def public(d):
@@ -94,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     run(["/usr/bin/ssh-keygen","-q","-t","ed25519","-N","","-f",key])
                     pub = Path(key+".pub").read_text().strip()
-                d.update(key=key,known=known,tested=False,public='command="/usr/bin/etherwake -i '+d["iface"]+' '+d["mac"]+'",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty '+pub)
+                d.update(key=key,known=known,tested=False,public='command="/usr/bin/etherwake -b -i '+d["iface"]+' '+d["mac"]+'",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty '+pub)
                 write(DRAFT,d)
                 self.reply(public(d))
             elif route == "/api/wake/config/test":
