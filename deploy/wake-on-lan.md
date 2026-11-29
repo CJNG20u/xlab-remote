@@ -1,61 +1,84 @@
-# Wake-on-LAN deployment
+# Docker gateway and Wake-on-LAN
 
-Keep the existing authenticated Caddy site. Do not expose either backend directly to the internet.
+The optional always-on gateway hosts the PWA and a loopback-only Python wake service. The Fedora desktop backend remains on the HTPC. Use an authenticated HTTPS proxy over a private network or WireGuard. Never expose the gateway or Fedora backend directly to the internet.
 
-## WireGuard LXC
+## Deploy
 
-Copy server/wake_helper.py to /opt/xlab-wake/wake_helper.py and server/xlab-wake.service to /etc/systemd/system/xlab-wake.service. Install Python 3. Create /etc/xlab-wake.env (root owned, mode 0600):
+Install Docker Engine and Compose on a trusted always-on Linux host. Clone the repository:
 
-```ini
-XLAB_WOL_MAC=AA:BB:CC:DD:EE:FF
-XLAB_WOL_BROADCAST=192.168.1.255
-XLAB_WOL_BIND=10.0.0.2
-XLAB_WOL_TOKEN=REPLACE_WITH_RANDOM_SECRET
+```sh
+git clone https://github.com/CJNG20u/xlab-remote.git
+cd xlab-remote
+umask 077
+nano .env
 ```
 
-Replace every example with your actual Ethernet MAC, LAN subnet broadcast, LXC WireGuard IP and a random secret (openssl rand -hex 32). Restrict TCP 8766 to the VPS WireGuard IP using the LXC firewall. Run sudo systemctl daemon-reload and sudo systemctl enable --now xlab-wake. The LXC must be able to send broadcasts on the TV's Ethernet LAN.
+Set these local values (replace placeholders):
 
-## VPS
+```ini
+XLAB_BIND_IP=YOUR_GATEWAY_LAN_ADDRESS
+XLAB_HTPC_HOST=YOUR_HTPC_LAN_ADDRESS
+XLAB_HTPC_PORT=8765
+XLAB_WOL_TOKEN=YOUR_RANDOM_SECRET
+```
 
-Build the frontend with npm install and npm run build on a trusted machine, then copy dist/ to /srv/xlab-remote/ on the VPS. Refresh these files on every frontend update. Preserve existing TLS/client authentication and authorization for ALL routes. Adapt the following routing inside the authenticated Caddy site, replacing example addresses and secret. Keep the secret server-side only, in a restricted Caddy environment file.
+Generate the token locally with `openssl rand -hex 32`. Use the same token in the reverse proxy's protected environment file. Never commit .env.
+
+```sh
+chmod 600 .env
+docker compose up -d --build
+docker compose ps
+```
+
+Existing deployments must add XLAB_HTPC_HOST before updating. The wake-state volume retains saved configuration and SSH credentials. Never use docker compose down -v unless intentionally deleting them.
+
+## Network security
+
+Restrict gateway TCP 8080 to the authenticated proxy's actual source address (check for VPN NAT). Prefer an upstream or Proxmox CT firewall so protection applies even during Docker startup. With Docker's iptables backend, DOCKER-USER can also enforce this restriction; persist rules using your host's firewall tooling. Restrict Fedora port 8765 to trusted gateway traffic, accounting for NAT. Test that unauthorized LAN clients cannot access either backend.
+
+## Caddy
+
+The following is a routing fragment, not a complete public site. Install it inside a site with verified client certificates and authorization enforced BEFORE every proxy handler. Replace the hostname and gateway address placeholders. Load the token into Caddy's service environment from a root-protected file.
 
 ```caddy
 @wake {
-    path /api/wake
+    path /api/wake /api/wake/config/status /api/wake/config/prepare /api/wake/config/test /api/wake/config/save /api/wake/config/reset
     method POST
     header Origin https://remote.example.com
 }
-handle @wake {
-    reverse_proxy 10.0.0.2:8766 {
-        header_up Authorization "Bearer {$XLAB_WOL_TOKEN}"
+@wake_blocked path /api/wake /api/wake/*
+route {
+    # Enforce your existing authentication and authorization here first.
+    handle @wake {
+        reverse_proxy GATEWAY_LAN_ADDRESS:8080 {
+            header_up Authorization "Bearer {$XLAB_WOL_TOKEN}"
+        }
+    }
+    handle @wake_blocked {
+        respond 403
+    }
+    handle {
+        reverse_proxy GATEWAY_LAN_ADDRESS:8080
     }
 }
-handle /api/wake {
-    respond 403
-}
-@backend path /api/* /ws/*
-handle @backend {
-    reverse_proxy 192.168.1.50:8765
-}
-handle {
-    root * /srv/xlab-remote
-    try_files {path} /index.html
-    file_server
-}
 ```
 
-Validate Caddy before reloading. Use the real site origin in the matcher. Use same-origin backend settings in the remote. Confirm an unauthenticated request is rejected and that the frontend loads with the TV off. A 204 means a packet was sent, not that the PC has booted.
+Validate and reload Caddy. Confirm unauthorized clients are rejected, including clients with unauthorized certificates. WebSockets are proxied automatically.
 
-## Fedora
+## Wake configuration
 
-Check Ethernet wake support with ethtool and enable magic-packet wake in the active NetworkManager Ethernet profile if needed. Test from the LXC first. BIOS support alone does not guarantee wake from shutdown.
+Enable Ethernet magic-packet wake in firmware and the active NetworkManager profile. Check shutdown wake support with ethtool. Install etherwake on OpenWrt and identify the actual Ethernet interface leading to the HTPC.
 
-## Optional SSH setup wizard
+In the remote's Wake-on-LAN settings, enter your router address, HTPC MAC, interface and independently verified router Ed25519 host fingerprint. Generate a dedicated key in the wizard. Authorize only the generated restricted public key in OpenWrt's /etc/dropbear/authorized_keys. Do not authorize an unrestricted duplicate. Test SSH and Wake-on-LAN, then save the configuration and test the saved configuration. Never share private keys, tokens or personal network details in GitHub.
 
-Install python3-paramiko in the TV backend's Python environment. Set these environment variables for the user service temporarily:
-```ini
-XLAB_WAKE_SETUP=1
-XLAB_WAKE_SETUP_HOST=YOUR_VPS_IP
-XLAB_WAKE_SETUP_ORIGIN=https://YOUR_REMOTE_HOSTNAME
-```
-Restart the user service. Only enable this on an authenticated HTTPS site with direct backend access restricted to trusted peers. Obtain the VPS SSH host fingerprint independently from its console (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub). Use a dedicated temporary SSH key if possible. In Settings > Wake-on-LAN setup, paste the key, enter the verified fingerprint and the LXC address and matching 64-character hex wake token. The wizard stages xlab-wake.caddy in the VPS SSH user's home, without overwriting an existing file. It does not install the LXC service, deploy the frontend, or modify/reload Caddy. Review the fragment privately (it contains the token), move it to a restricted location readable by Caddy, import it inside the existing authenticated site, validate and reload Caddy. Remove the staging copy. Disable XLAB_WAKE_SETUP and restart the TV service immediately after setup. Revoke the temporary SSH key. Test the Power On button from shutdown. Never paste private keys into logs or GitHub.
+Shut down the HTPC, reopen the remote and press Power On. A successful wake response confirms command execution, not that the PC has booted. Verify automatic reconnection.
+
+## Updates
+
+Manual: git pull followed by docker compose up -d --build. Alternatively run bash deploy/update-docker.sh from the checkout to check for updates, build and perform basic health checks with attempted image rollback. Test this path before enabling unattended updates.
+
+For automatic checks, create a systemd oneshot service with ExecStart=/bin/bash /PATH/TO/xlab-remote/deploy/update-docker.sh, After=docker.service network-online.target and Requires=docker.service. Create a matching timer with OnBootSec=5min, OnUnitActiveSec=10min and WantedBy=timers.target. Enable the timer with systemctl enable --now. Fedora's existing updater runs independently when online; versions may briefly differ.
+
+## Migration from a standalone wake service
+
+Keep the old service until the Docker gateway passes a shutdown wake test. Then disable and remove the old service, revoke its dedicated SSH key and remove obsolete private credentials. Preserve the reverse proxy's token environment file. Back up the Docker wake-state volume securely if needed.
