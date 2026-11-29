@@ -1,0 +1,22 @@
+services:
+  frontend:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${XLAB_BIND_IP:?Set CT LAN IP}:8080:8080"
+  wake:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.wake
+    network_mode: service:frontend
+    restart: unless-stopped
+    environment:
+      XLAB_WOL_TOKEN: "${XLAB_WOL_TOKEN:?Set matching Caddy token}"
+    volumes:
+      - wake-state:/var/lib/xlab-router-wake
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  wake-state:
