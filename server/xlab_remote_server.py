@@ -1339,8 +1339,6 @@ def build_app() -> web.Application:
     app.router.add_get("/api/update", update_get_h)
     app.router.add_post("/api/update", update_post_h)
     app.router.add_post("/api/update/auto", update_auto_h)
-    from wake_setup import setup_h
-    app.router.add_post("/api/wake/setup", setup_h)
     store.setup(app, spawn_detached)
     windows.setup(app, session_env)
     app.router.add_get("/{tail:.*}", spa)
