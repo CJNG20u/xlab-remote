@@ -8,3 +8,14 @@ coverage/
 !.env.example
 __pycache__/
 *.pyc
+
+# Local credentials and deployment state
+*.pem
+*.key
+*.p12
+*.pfx
+id_ed25519*
+id_rsa*
+.ssh/
+active.json
+draft.json
