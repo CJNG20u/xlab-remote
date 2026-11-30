@@ -43,6 +43,30 @@ The backend runs directly on the HTPC as a systemd **user** service. Typing, cli
 
 ## Install
 
+### Fresh Fedora KDE Plasma install
+
+Starting from a clean **Fedora KDE Plasma** install, the desktop is already there. xlab-remote does not install Plasma Bigscreen itself, so set up the TV side first:
+
+1. **Install [fedoratv](https://github.com/CJNG20u/fedoratv).** It notices that Plasma Bigscreen is missing, offers to install it (say yes) and sets up the homescreen:
+
+   ```bash
+   sudo dnf install -y git
+   git clone https://github.com/CJNG20u/fedoratv.git && cd fedoratv && ./install.sh
+   ```
+
+2. **Log out and pick the Plasma Bigscreen session** on the login screen.
+
+3. **Turn on auto-login into that session** in System Settings → Login Screen (SDDM) → Behavior. Then add `Relogin=true`, so a manual log-out logs you straight back in instead of stopping at the password screen:
+
+   ```bash
+   sudo mkdir -p /etc/sddm.conf.d
+   printf '[Autologin]\nRelogin=true\n' | sudo tee /etc/sddm.conf.d/zz-relogin.conf
+   ```
+
+4. **Install xlab-remote** from inside the Bigscreen session, as shown below.
+
+### Install xlab-remote
+
 Run these commands on the HTPC as the desktop user who logs in to Plasma. The installer asks for `sudo` when it needs to make system changes.
 
 ```bash
