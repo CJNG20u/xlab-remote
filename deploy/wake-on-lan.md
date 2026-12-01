@@ -77,7 +77,7 @@ Shut down the HTPC, reopen the remote and press Power On. A successful wake resp
 
 ## Waking more than one TV
 
-The router setup (address, fingerprint, SSH key) is saved once, for the TV named in `XLAB_WAKE_DEVICE`. Every other TV reuses it and only needs its MAC: pick that TV in the app and enter it under **Settings → Wake-on-LAN** (saved in the gateway's wake-state volume), or add a `"mac"` to its entry in `XLAB_DEVICES`, e.g.
+The router setup (address, fingerprint, SSH key) is saved once, for the TV named in `XLAB_WAKE_DEVICE`. Every other TV reuses it and only needs its MAC: pick that TV in the app and enter it under **Settings → Wake-on-LAN** (saved in the gateway's wake-state volume), or add a `"mac"` (and, if it sits on a different router interface, `"iface"`) to its entry in `XLAB_DEVICES`, e.g.
 
 ```ini
 XLAB_DEVICES='[{"id":"living","name":"Living Room","url":"http://LIVING_TV_IP:8765","mac":"AA:BB:CC:DD:EE:01"},{"id":"bedroom","name":"Bedroom","url":"http://BEDROOM_TV_IP:8765"}]'

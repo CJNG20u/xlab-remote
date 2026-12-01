@@ -5,6 +5,7 @@ type Status = {
   routerDevice: string | null;
   router: { host: string; iface: string } | null;
   mac: string | null;
+  iface: string | null;
 };
 
 /**
@@ -14,6 +15,7 @@ type Status = {
 export function DeviceWake({ deviceId, routerDeviceName }: { deviceId: string; routerDeviceName?: string }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [mac, setMac] = useState('');
+  const [iface, setIface] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [ok, setOk] = useState<boolean | null>(null);
@@ -41,6 +43,7 @@ export function DeviceWake({ deviceId, routerDeviceName }: { deviceId: string; r
       const s = (await call('/config/status')) as Status;
       setStatus(s);
       setMac(s.mac || '');
+      setIface(s.iface || '');
     } catch (e) {
       setOk(false);
       setMessage(e instanceof Error ? e.message : 'Could not load Wake-on-LAN settings');
@@ -68,7 +71,8 @@ export function DeviceWake({ deviceId, routerDeviceName }: { deviceId: string; r
 
   const cls = 'w-full min-h-[48px] p-3 rounded-xl bg-[#1A1D24] text-white disabled:opacity-50';
   const validMac = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac.trim());
-  const changed = mac.trim().toUpperCase() !== (status?.mac || '');
+  const validIface = iface.trim() === '' || /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,31}$/.test(iface.trim());
+  const changed = mac.trim().toUpperCase() !== (status?.mac || '') || iface.trim() !== (status?.iface || '');
 
   return (
     <section className="space-y-3">
@@ -92,18 +96,33 @@ export function DeviceWake({ deviceId, routerDeviceName }: { deviceId: string; r
           spellCheck={false}
         />
       </label>
+      <label className="block space-y-1">
+        <span className="text-xs text-[#8E98A8]">
+          Router interface for this TV (leave empty to use {status?.router?.iface || 'the router setup\'s'})
+        </span>
+        <input
+          className={cls + ' font-mono-tabular'}
+          value={iface}
+          onChange={(e) => setIface(e.target.value)}
+          placeholder={status?.router?.iface || 'br-lan'}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+      </label>
       <button
         type="button"
         className={cls}
-        disabled={busy || !changed || (mac.trim() !== '' && !validMac)}
+        disabled={busy || !changed || (mac.trim() !== '' && !validMac) || !validIface}
         onClick={() => run(async () => {
-          const r = await call('/config/save', { mac: mac.trim() });
-          setStatus((s) => (s ? { ...s, mac: r.mac ?? null } : s));
+          const r = await call('/config/save', { mac: mac.trim(), iface: iface.trim() });
+          setStatus((s) => (s ? { ...s, mac: r.mac ?? null, iface: r.iface ?? null } : s));
           setMac(r.mac || '');
-          return r.mac ? 'MAC saved. Reopen the app to see Power On in the power menu.' : 'MAC removed.';
+          setIface(r.iface || '');
+          return r.mac ? 'Saved. Reopen the app to see Power On in the power menu.' : 'MAC removed.';
         })}
       >
-        {mac.trim() ? 'Save MAC address' : 'Remove MAC address'}
+        {mac.trim() ? 'Save' : 'Remove MAC address'}
       </button>
       <button
         type="button"
@@ -120,8 +139,8 @@ export function DeviceWake({ deviceId, routerDeviceName }: { deviceId: string; r
         <p role="status" className={`text-sm ${ok === false ? 'text-rose-300' : 'text-emerald-300'}`}>{message}</p>
       )}
       <p className="text-xs text-[#6B7385]">
-        Find the MAC on this TV with <code>ip link</code> (the <code>link/ether</code> of the wired port). Wake needs BIOS
-        Wake-on-LAN and NetworkManager <code>wake-on-lan magic</code> on that TV.
+        Find the MAC on this TV with <code>ip link</code> (the <code>link/ether</code> of the wired port). The interface is the
+        router port/bridge the TV is on: if <code>etherwake -b -i br-lan MAC</code> works on the router, enter <code>br-lan</code>.
       </p>
     </section>
   );

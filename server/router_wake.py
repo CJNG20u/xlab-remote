@@ -7,12 +7,17 @@ from threading import Lock
 DEVICES = {}
 WAKE_DEVICE = ""
 MACS = {}
+IFACES = {}
 if os.environ.get("XLAB_DEVICES", "").strip():
     from gateway_devices import device_status, load_devices, load_macs
 
     DEVICES, WAKE_DEVICE = load_devices()
     MACS = load_macs()
+    IFACES = {e["id"]: e["iface"] for e in json.loads(os.environ["XLAB_DEVICES"])
+              if isinstance(e, dict) and isinstance(e.get("iface"), str)
+              and re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,31}", e["iface"])}
 MAC_RE = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
+IFACE_RE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,31}")
 
 WAKE_LOCK = Lock()
 
@@ -25,15 +30,28 @@ DRAFT = STATE / "draft.json"
 DEVICE_MACS = STATE / "device-macs.json"   # MACs saved per TV from the app
 
 
-def device_macs():
-    """MAC per TV: XLAB_DEVICES "mac" values, overridden by ones saved in the app."""
-    macs = dict(MACS)
+def device_wake_targets():
+    """{tv: {"mac": ..., "iface": ...}} from XLAB_DEVICES "mac"/"iface", overridden
+    by values saved in the app. iface None = use the router setup's interface."""
+    targets = {k: {"mac": v, "iface": IFACES.get(k)} for k, v in MACS.items()}
     try:
         saved = json.loads(DEVICE_MACS.read_text())
-        macs.update({k: v for k, v in saved.items() if k in DEVICES and MAC_RE.fullmatch(v)})
-    except (OSError, ValueError, AttributeError):
-        pass
-    return macs
+    except (OSError, ValueError):
+        saved = {}
+    for k, v in (saved.items() if isinstance(saved, dict) else []):
+        if k not in DEVICES:
+            continue
+        if isinstance(v, str):  # older format: MAC only
+            v = {"mac": v}
+        if isinstance(v, dict) and MAC_RE.fullmatch(str(v.get("mac", ""))):
+            iface = v.get("iface")
+            targets[k] = {"mac": v["mac"].upper(),
+                          "iface": iface if isinstance(iface, str) and IFACE_RE.fullmatch(iface) else None}
+    return targets
+
+
+def device_macs():
+    return {k: t["mac"] for k, t in device_wake_targets().items()}
 
 
 def wakeable():
@@ -111,7 +129,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_device(self):
         """Wake-on-LAN for a TV that shares the router setup of WAKE_DEVICE."""
         route, dev = self.path, self.target
-        macs = device_macs()
+        targets = device_wake_targets()
+        mine = targets.get(dev) or {}
         try:
             if route == "/api/wake/config/status":
                 active = load(ACTIVE) if ACTIVE.exists() else None
@@ -119,33 +138,41 @@ class Handler(BaseHTTPRequestHandler):
                     "shared": True,
                     "routerDevice": WAKE_DEVICE or None,
                     "router": {"host": active["host"], "iface": active["iface"]} if active else None,
-                    "mac": macs.get(dev),
+                    "mac": mine.get("mac"),
+                    "iface": mine.get("iface"),
                     "fromEnv": dev in MACS and dev not in json.loads(DEVICE_MACS.read_text() if DEVICE_MACS.exists() else "{}"),
                 })
             elif route == "/api/wake/config/save":
                 n = int(self.headers.get("Content-Length", "0"))
                 if not 0 < n <= 4096:
                     raise ValueError()
-                mac = str(json.loads(self.rfile.read(n)).get("mac", "")).strip().upper()
+                body = json.loads(self.rfile.read(n))
+                mac = str(body.get("mac", "")).strip().upper()
+                iface = str(body.get("iface", "") or "").strip()
                 saved = json.loads(DEVICE_MACS.read_text()) if DEVICE_MACS.exists() else {}
                 if mac:
                     if not MAC_RE.fullmatch(mac):
                         self.reply({"error": "MAC must look like AA:BB:CC:DD:EE:FF"}, 400)
                         return
-                    saved[dev] = mac
+                    if iface and not IFACE_RE.fullmatch(iface):
+                        self.reply({"error": "Interface must be a name like br-lan or lan2"}, 400)
+                        return
+                    saved[dev] = {"mac": mac, "iface": iface or None}
                 else:
                     saved.pop(dev, None)
                 write(DEVICE_MACS, saved)
-                self.reply({"ok": True, "mac": device_macs().get(dev)})
+                t = device_wake_targets().get(dev) or {}
+                self.reply({"ok": True, "mac": t.get("mac"), "iface": t.get("iface")})
             elif route == "/api/wake":
-                mac = macs.get(dev)
+                mac = mine.get("mac")
                 if not mac:
                     self.reply({"error": "No MAC address saved for this TV"}, 400)
                     return
                 if not ACTIVE.exists():
                     self.reply({"error": "Set up the router first (on " + (WAKE_DEVICE or "the router TV") + ")"}, 400)
                     return
-                wake(dict(load(ACTIVE), mac=mac))
+                active = load(ACTIVE)
+                wake(dict(active, mac=mac, iface=mine.get("iface") or active["iface"]))
                 self.send_response(204)
                 self.end_headers()
             else:
@@ -158,9 +185,9 @@ class Handler(BaseHTTPRequestHandler):
             route = self.path
             if route == "/api/wake":
                 d = load(ACTIVE) if ACTIVE.exists() else dict(host=str(ipaddress.IPv4Address(os.environ["XLAB_ROUTER_IP"])),mac=os.environ["XLAB_WOL_MAC"],iface=os.environ.get("XLAB_WOL_INTERFACE","br-lan"),known="/etc/xlab-router-wake/known_hosts",key="/etc/xlab-router-wake/id_ed25519")
-                mac = device_macs().get(getattr(self, "target", None) or "")
-                if mac:
-                    d = dict(d, mac=mac)
+                t = device_wake_targets().get(getattr(self, "target", None) or "")
+                if t:
+                    d = dict(d, mac=t["mac"], iface=t.get("iface") or d["iface"])
                 wake(d)
                 self.send_response(204)
                 self.end_headers()
