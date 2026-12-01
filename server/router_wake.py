@@ -6,10 +6,15 @@ from threading import Lock
 
 DEVICES = {}
 WAKE_DEVICE = ""
+MACS = {}
 if os.environ.get("XLAB_DEVICES", "").strip():
-    from gateway_devices import device_status, load_devices
+    from gateway_devices import device_status, load_devices, load_macs
 
     DEVICES, WAKE_DEVICE = load_devices()
+    MACS = load_macs()
+# TVs that can be woken: the one the saved router setup belongs to, plus any
+# TV with its own "mac" in XLAB_DEVICES (same router, same SSH key).
+WAKEABLE = frozenset(([WAKE_DEVICE] if WAKE_DEVICE else []) + list(MACS))
 
 WAKE_LOCK = Lock()
 
@@ -64,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(data).encode())
     def do_GET(self):
         if self.path == "/api/devices" and DEVICES:
-            self.reply(device_status(DEVICES), headers={"X-XLAB-Wake-Device": WAKE_DEVICE})
+            self.reply(device_status(DEVICES, WAKEABLE), headers={"X-XLAB-Wake-Device": WAKE_DEVICE})
         else:
             self.reply({"error": "Not found"}, 404)
 
@@ -72,9 +77,14 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(self.headers.get("Authorization",""), "Bearer "+TOKEN):
             self.reply({"error":"Forbidden"},403)
             return
-        if DEVICES and (not WAKE_DEVICE or self.headers.get("X-XLAB-Wake-Device") != WAKE_DEVICE):
-            self.reply({"error": "Wake is unavailable for this device"}, 403)
-            return
+        target = self.headers.get("X-XLAB-Wake-Device")
+        if DEVICES:
+            # Waking: any wakeable TV. Router setup (/config/*): only WAKE_DEVICE.
+            allowed = WAKEABLE if self.path == "/api/wake" else {WAKE_DEVICE} - {""}
+            if target not in allowed:
+                self.reply({"error": "Wake is unavailable for this device"}, 403)
+                return
+        self.target = target
         with WAKE_LOCK:
             self.handle_wake()
 
@@ -83,6 +93,9 @@ class Handler(BaseHTTPRequestHandler):
             route = self.path
             if route == "/api/wake":
                 d = load(ACTIVE) if ACTIVE.exists() else dict(host=str(ipaddress.IPv4Address(os.environ["XLAB_ROUTER_IP"])),mac=os.environ["XLAB_WOL_MAC"],iface=os.environ.get("XLAB_WOL_INTERFACE","br-lan"),known="/etc/xlab-router-wake/known_hosts",key="/etc/xlab-router-wake/id_ed25519")
+                mac = MACS.get(getattr(self, "target", None) or "")
+                if mac:
+                    d = dict(d, mac=mac)
                 wake(d)
                 self.send_response(204)
                 self.end_headers()

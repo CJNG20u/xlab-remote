@@ -79,4 +79,6 @@ export interface Device {
   name: string;
   online: boolean;
   hostname: string | null;
+  /** The gateway can send Wake-on-LAN to this TV */
+  wake?: boolean;
 }

@@ -10,6 +10,23 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
+MAC_RE = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
+
+
+def load_macs():
+    """Optional "mac" per TV in XLAB_DEVICES: {device_id: MAC} for Wake-on-LAN."""
+    raw = os.environ.get("XLAB_DEVICES", "").strip()
+    macs = {}
+    for entry in (json.loads(raw) if raw else []):
+        mac = entry.get("mac") if isinstance(entry, dict) else None
+        if mac is None:
+            continue
+        if not isinstance(mac, str) or not MAC_RE.fullmatch(mac):
+            raise ValueError("Invalid MAC for device " + str(entry.get("id")))
+        macs[entry["id"]] = mac.upper()
+    return macs
+
+
 def load_devices():
     raw = os.environ.get("XLAB_DEVICES", "").strip()
     devices = {}
@@ -79,9 +96,9 @@ def render(template, devices):
     return template.replace("# DEVICE_ROUTES", "\n".join(routes))
 
 
-def probe(device):
+def probe(device, wakeable=frozenset()):
     device_id, (name, origin) = device
-    result = dict(id=device_id, name=name, online=False, hostname=None)
+    result = dict(id=device_id, name=name, online=False, hostname=None, wake=device_id in wakeable)
     connection_type = http.client.HTTPSConnection if origin.scheme == "https" else http.client.HTTPConnection
     connection = connection_type(origin.hostname, origin.port, timeout=1)
     try:
@@ -99,11 +116,12 @@ def probe(device):
     return result
 
 
-def device_status(devices):
+def device_status(devices, wakeable=frozenset()):
     with ThreadPoolExecutor(max_workers=min(32, len(devices))) as pool:
-        return list(pool.map(probe, devices.items()))
+        return list(pool.map(lambda d: probe(d, wakeable), devices.items()))
 
 
 if __name__ == "__main__":
     devices, _ = load_devices()
+    load_macs()  # validate
     print(render(Path(sys.argv[1]).read_text(), devices), end="")

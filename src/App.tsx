@@ -79,7 +79,8 @@ export default function App() {
       <DeviceRemote
         key={device?.id ?? ''}
         device={device}
-        canWake={!device || device.id === registry.wakeDevice}
+        canWake={!device || device.wake === true || device.id === registry.wakeDevice}
+        canConfigureWake={!device || device.id === registry.wakeDevice}
         onOpenDevices={registry.devices.length ? () => setDevicesOpen(true) : undefined}
         activeTab={activeTab}
         onSelectTab={(tab) => {
@@ -107,6 +108,7 @@ export default function App() {
 interface DeviceRemoteProps {
   device?: Device;
   canWake: boolean;
+  canConfigureWake: boolean;
   onOpenDevices?: () => void;
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
@@ -116,6 +118,7 @@ interface DeviceRemoteProps {
 function DeviceRemote({
   device,
   canWake,
+  canConfigureWake,
   onOpenDevices,
   activeTab,
   onSelectTab,
@@ -194,7 +197,7 @@ function DeviceRemote({
 
       <SettingsSheet
         deviceId={deviceId}
-        canWake={canWake}
+        canWake={canConfigureWake}
         isOpen={settingsOpen}
         settings={deviceSettings}
         onUpdateSettings={handleUpdateSettings}

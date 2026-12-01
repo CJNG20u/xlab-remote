@@ -75,6 +75,28 @@ In the remote's Wake-on-LAN settings, enter your router address, HTPC MAC, inter
 
 Shut down the HTPC, reopen the remote and press Power On. A successful wake response confirms command execution, not that the PC has booted. Verify automatic reconnection.
 
+## Waking more than one TV
+
+The router setup (address, fingerprint, SSH key) is saved once, for the TV named in `XLAB_WAKE_DEVICE`. Other TVs reuse it: add a `"mac"` to their entry in `XLAB_DEVICES`, e.g.
+
+```ini
+XLAB_DEVICES='[{"id":"living","name":"Living Room","url":"http://LIVING_TV_IP:8765","mac":"AA:BB:CC:DD:EE:01"},{"id":"bedroom","name":"Bedroom","url":"http://BEDROOM_TV_IP:8765"}]'
+```
+
+then `docker compose up -d --build --force-recreate`. Power On appears for every TV with a MAC (and for `XLAB_WAKE_DEVICE`).
+
+The key on the router is locked to one MAC by its forced command, so on OpenWrt switch it to the allow-list helper once:
+
+```sh
+# on the router
+scp deploy/openwrt-xlab-wake.sh root@ROUTER:/usr/bin/xlab-wake   # or paste it with vi
+chmod 755 /usr/bin/xlab-wake
+printf '%s\n' AA:BB:CC:DD:EE:01 AA:BB:CC:DD:EE:02 > /etc/xlab-wake.macs   # every TV's MAC
+sed -i 's#command="/usr/bin/etherwake[^"]*"#command="/usr/bin/xlab-wake"#' /etc/dropbear/authorized_keys
+```
+
+The helper only runs `etherwake` for MACs listed in `/etc/xlab-wake.macs`, so the key still can't do anything else.
+
 ## Updates
 
 Manual: git pull followed by docker compose up -d --build. Alternatively run bash deploy/update-docker.sh from the checkout to check for updates, build and perform basic health checks with attempted image rollback. Test this path before enabling unattended updates.
