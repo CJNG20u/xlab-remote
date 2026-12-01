@@ -77,25 +77,19 @@ Shut down the HTPC, reopen the remote and press Power On. A successful wake resp
 
 ## Waking more than one TV
 
-The router setup (address, fingerprint, SSH key) is saved once, for the TV named in `XLAB_WAKE_DEVICE`. Every other TV reuses it and only needs its MAC: pick that TV in the app and enter it under **Settings → Wake-on-LAN** (saved in the gateway's wake-state volume), or add a `"mac"` (and, if it sits on a different router interface, `"iface"`) to its entry in `XLAB_DEVICES`, e.g.
+Each TV has its own Wake-on-LAN setup (router, MAC, interface, key), saved per TV in the gateway's wake-state volume. Pick the TV in the app and open **Settings → Wake-on-LAN**. For the second and later TVs choose **Reuse router key from …** another TV: it copies that TV's tested router address, host fingerprint and SSH key, and you only enter this TV's MAC and router interface.
 
-```ini
-XLAB_DEVICES='[{"id":"living","name":"Living Room","url":"http://LIVING_TV_IP:8765","mac":"AA:BB:CC:DD:EE:01"},{"id":"bedroom","name":"Bedroom","url":"http://BEDROOM_TV_IP:8765"}]'
-```
+Upgrading from a single shared setup: on start, the gateway copies it to the TV named in `XLAB_WAKE_DEVICE`, and to any TV that had a MAC saved in the app or a `"mac"`/`"iface"` in `XLAB_DEVICES`.
 
-then `docker compose up -d --build --force-recreate`. Power On appears for every TV with a MAC (and for `XLAB_WAKE_DEVICE`).
-
-The key on the router is locked to one MAC by its forced command, so on OpenWrt switch it to the allow-list helper once:
+If the router key is restricted to one MAC with a forced command, either authorize a separate key per TV, or switch it to the allow-list helper `deploy/openwrt-xlab-wake.sh`:
 
 ```sh
 # on the router
-scp deploy/openwrt-xlab-wake.sh root@ROUTER:/usr/bin/xlab-wake   # or paste it with vi
+cat > /usr/bin/xlab-wake   # paste deploy/openwrt-xlab-wake.sh, then Ctrl+D
 chmod 755 /usr/bin/xlab-wake
 printf '%s\n' AA:BB:CC:DD:EE:01 AA:BB:CC:DD:EE:02 > /etc/xlab-wake.macs   # every TV's MAC
 sed -i 's#command="/usr/bin/etherwake[^"]*"#command="/usr/bin/xlab-wake"#' /etc/dropbear/authorized_keys
 ```
-
-The helper only runs `etherwake` for MACs listed in `/etc/xlab-wake.macs`, so the key still can't do anything else.
 
 ## Updates
 

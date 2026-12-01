@@ -85,8 +85,6 @@ XLAB_WOL_TOKEN=paste-a-64-character-random-hex-string
 # Your TVs: id (short, lowercase), name (shown in the app), url (that TV's agent)
 XLAB_DEVICES='[{"id":"living","name":"Living Room","url":"http://192.168.1.20:8765"},{"id":"bedroom","name":"Bedroom","url":"http://192.168.1.21:8765"}]'
 
-# TV whose Wake-on-LAN router setup is saved (see Wake-on-LAN below)
-XLAB_WAKE_DEVICE=bedroom
 ```
 
 > Keep the whole `XLAB_DEVICES` value on **one line inside single quotes**, and make sure the line doesn't start with `#`.
@@ -202,7 +200,7 @@ Open `https://remote.example.com` in Chrome and choose **⋮ → Add to Home scr
 1. Prepare the TV and install the agent (step ②).
 2. Add it to `XLAB_DEVICES` in the gateway's `.env`, then `docker compose up -d --force-recreate`.
 3. Fully close and reopen the app. The new TV appears in the top-bar picker.
-4. For Power On, enter its MAC under **Settings → Wake-on-LAN** on that TV (see below).
+4. For Power On, open **Settings → Wake-on-LAN** on that TV and reuse the router key from another TV (see below).
 
 ### Wake-on-LAN
 
@@ -215,9 +213,10 @@ nmcli -t -f NAME,TYPE connection show --active | grep ethernet
 sudo nmcli connection modify "<that connection name>" 802-3-ethernet.wake-on-lan magic
 ```
 
-**Router setup (once):** pick the TV named in `XLAB_WAKE_DEVICE` in the app, open **Settings → OpenWrt Wake-on-LAN** and follow the wizard: router address, the TV's MAC, the router interface (usually `br-lan`), the router's SSH fingerprint, then add the generated key to the router and test.
+**In the app, for each TV:** pick the TV, open **Settings → Wake-on-LAN** and fill in that TV's own setup. Every TV has the same page and keeps its own values.
 
-**Every other TV** reuses that router setup. Pick the TV, open **Settings → Wake-on-LAN**, enter its **MAC** and, if it is on a different router port than the first TV, its **router interface** (e.g. `br-lan`), tap **Save**, then **Test Wake-on-LAN**. You can also put `"mac"` and `"iface"` in that TV's `XLAB_DEVICES` entry instead.
+- **First TV:** router address, this TV's **MAC**, its **router interface** (usually `br-lan`) and the router's SSH fingerprint. Generate a key, add the shown line to the router's `/etc/dropbear/authorized_keys`, then **Test** and **Save**.
+- **Every other TV:** under **Router key** choose **Reuse router key from …** another TV, enter this TV's **MAC** and **router interface**, then **Test** and **Save**. Nothing changes on the router.
 
 > To check a TV's MAC and interface by hand, run `etherwake -b -i br-lan AA:BB:CC:DD:EE:FF` on the router while the TV is off. If that wakes it, enter the same values in the app.
 
@@ -261,8 +260,8 @@ The agent serves the app itself. You can add the gateway later without reinstall
 |---|---|---|
 | `XLAB_BIND_IP` | yes | Gateway's LAN address; it listens on port 8080 there |
 | `XLAB_WOL_TOKEN` | yes | Shared secret with Caddy for wake requests (`openssl rand -hex 32`) |
-| `XLAB_DEVICES` | for multiple TVs | JSON list of TVs: `id`, `name`, `url`, optional `mac` and `iface` |
-| `XLAB_WAKE_DEVICE` | for Wake-on-LAN | `id` of the TV whose router setup is saved in the app |
+| `XLAB_DEVICES` | for multiple TVs | JSON list of TVs: `id`, `name`, `url` |
+| `XLAB_WAKE_DEVICE` | only when upgrading | `id` of the TV an older single wake setup belonged to; it's moved to that TV on start |
 | `XLAB_HTPC_HOST` / `XLAB_HTPC_PORT` | single-TV gateway only | Used only when `XLAB_DEVICES` is not set |
 
 ## Upgrade
@@ -321,9 +320,9 @@ journalctl -u caddy -n 50                    # Caddy
 | A TV shows a **red dot** | The gateway can't reach that agent. Check `curl http://<tv-ip>:8765/api/health` from the gateway, the TV's fixed IP and its `XLAB_ALLOW_FROM`. |
 | Wake: **"HTTP 403 instead of JSON"** | Caddy blocked it. The `header Origin` line must be one line with your exact `https://` hostname. Validate and reload Caddy. |
 | Wake: **"Forbidden"** | Caddy's `XLAB_WOL_TOKEN` doesn't match the gateway's. |
-| Wake: **"Wake is unavailable for this device"** | That TV isn't in `XLAB_DEVICES`, or `XLAB_WAKE_DEVICE` names a different TV. |
+| Wake: **"Wake is unavailable for this device"** | That TV isn't in `XLAB_DEVICES`. |
+| Wake: **"isn't set up for this TV yet"** | Open **Settings → Wake-on-LAN** on that TV and save its setup. |
 | Wake is "sent" but the PC doesn't boot | Wrong MAC or **router interface** for that TV (test with `etherwake` on the router), BIOS Wake-on-LAN off, Deep Sleep on, `wake-on-lan magic` not set in NetworkManager, or the TV is on Wi-Fi. |
-| No Wake-on-LAN section in Settings | The gateway has no `XLAB_WAKE_DEVICE`. Set it and recreate the gateway. |
 
 ## Development
 

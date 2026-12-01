@@ -54,10 +54,40 @@ def device_macs():
     return {k: t["mac"] for k, t in device_wake_targets().items()}
 
 
+DEV_ROOT = STATE / "devices"   # devices/<tv-id>/{active,draft}.json
+
+
+def config_paths(dev):
+    """(active, draft) files for a TV; single-TV mode (no registry) uses the root files."""
+    if not dev:
+        return ACTIVE, DRAFT
+    folder = DEV_ROOT / dev
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return folder / "active.json", folder / "draft.json"
+
+
+def migrate_shared_setup():
+    """Older versions kept one router setup (for XLAB_WAKE_DEVICE) plus bare MACs
+    for the other TVs. Give each of those TVs its own copy of the setup."""
+    if not DEVICES or not ACTIVE.exists():
+        return
+    root = load(ACTIVE)
+    targets = device_wake_targets()
+    for dev in DEVICES:
+        own, _ = config_paths(dev)
+        if own.exists():
+            continue
+        if dev == WAKE_DEVICE:
+            write(own, root)
+        elif dev in targets:
+            t = targets[dev]
+            write(own, dict(root, mac=t["mac"], iface=t.get("iface") or root["iface"]))
+
+
 def wakeable():
-    """TVs that can be woken: the router-setup TV plus every TV with a MAC.
-    They all share the one saved router setup (same router, same SSH key)."""
-    return frozenset(([WAKE_DEVICE] if WAKE_DEVICE else []) + list(device_macs()))
+    """TVs with a saved Wake-on-LAN setup."""
+    return frozenset(dev for dev in DEVICES if config_paths(dev)[0].exists())
+
 
 def write(path, data):
     fd, name = tempfile.mkstemp(dir=STATE)
@@ -111,101 +141,64 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(self.headers.get("Authorization",""), "Bearer "+TOKEN):
             self.reply({"error":"Forbidden"},403)
             return
-        target = self.headers.get("X-XLAB-Wake-Device")
-        self.target = target
-        if DEVICES:
-            if target not in DEVICES:
-                self.reply({"error": "Wake is unavailable for this device"}, 403)
-                return
-            if target != WAKE_DEVICE:
-                # Other TVs: wake + their own MAC settings (reusing the routes
-                # Caddy already allows: config/status and config/save).
-                with WAKE_LOCK:
-                    self.handle_device()
-                return
+        target = self.headers.get("X-XLAB-Wake-Device") or None
+        if DEVICES and target not in DEVICES:
+            self.reply({"error": "Wake is unavailable for this device"}, 403)
+            return
+        self.target = target if DEVICES else None
+        self.active, self.draft = config_paths(self.target)
         with WAKE_LOCK:
             self.handle_wake()
-
-    def handle_device(self):
-        """Wake-on-LAN for a TV that shares the router setup of WAKE_DEVICE."""
-        route, dev = self.path, self.target
-        targets = device_wake_targets()
-        mine = targets.get(dev) or {}
-        try:
-            if route == "/api/wake/config/status":
-                active = load(ACTIVE) if ACTIVE.exists() else None
-                self.reply({
-                    "shared": True,
-                    "routerDevice": WAKE_DEVICE or None,
-                    "router": {"host": active["host"], "iface": active["iface"]} if active else None,
-                    "mac": mine.get("mac"),
-                    "iface": mine.get("iface"),
-                    "fromEnv": dev in MACS and dev not in json.loads(DEVICE_MACS.read_text() if DEVICE_MACS.exists() else "{}"),
-                })
-            elif route == "/api/wake/config/save":
-                n = int(self.headers.get("Content-Length", "0"))
-                if not 0 < n <= 4096:
-                    raise ValueError()
-                body = json.loads(self.rfile.read(n))
-                mac = str(body.get("mac", "")).strip().upper()
-                iface = str(body.get("iface", "") or "").strip()
-                saved = json.loads(DEVICE_MACS.read_text()) if DEVICE_MACS.exists() else {}
-                if mac:
-                    if not MAC_RE.fullmatch(mac):
-                        self.reply({"error": "MAC must look like AA:BB:CC:DD:EE:FF"}, 400)
-                        return
-                    if iface and not IFACE_RE.fullmatch(iface):
-                        self.reply({"error": "Interface must be a name like br-lan or lan2"}, 400)
-                        return
-                    saved[dev] = {"mac": mac, "iface": iface or None}
-                else:
-                    saved.pop(dev, None)
-                write(DEVICE_MACS, saved)
-                t = device_wake_targets().get(dev) or {}
-                self.reply({"ok": True, "mac": t.get("mac"), "iface": t.get("iface")})
-            elif route == "/api/wake":
-                mac = mine.get("mac")
-                if not mac:
-                    self.reply({"error": "No MAC address saved for this TV"}, 400)
-                    return
-                if not ACTIVE.exists():
-                    self.reply({"error": "Set up the router first (on " + (WAKE_DEVICE or "the router TV") + ")"}, 400)
-                    return
-                active = load(ACTIVE)
-                wake(dict(active, mac=mac, iface=mine.get("iface") or active["iface"]))
-                self.send_response(204)
-                self.end_headers()
-            else:
-                self.reply({"error": "Router setup is managed on " + (WAKE_DEVICE or "the router TV")}, 403)
-        except Exception:
-            self.reply({"error": "Wake failed. Check the router setup and this TV's MAC."}, 400)
 
     def handle_wake(self):
         try:
             route = self.path
             if route == "/api/wake":
-                d = load(ACTIVE) if ACTIVE.exists() else dict(host=str(ipaddress.IPv4Address(os.environ["XLAB_ROUTER_IP"])),mac=os.environ["XLAB_WOL_MAC"],iface=os.environ.get("XLAB_WOL_INTERFACE","br-lan"),known="/etc/xlab-router-wake/known_hosts",key="/etc/xlab-router-wake/id_ed25519")
-                t = device_wake_targets().get(getattr(self, "target", None) or "")
-                if t:
-                    d = dict(d, mac=t["mac"], iface=t.get("iface") or d["iface"])
+                if not self.active.exists() and DEVICES:
+                    self.reply({"error": "Wake-on-LAN isn't set up for this TV yet. Open Settings > Wake-on-LAN."}, 400)
+                    return
+                d = load(self.active) if self.active.exists() else dict(host=str(ipaddress.IPv4Address(os.environ["XLAB_ROUTER_IP"])),mac=os.environ["XLAB_WOL_MAC"],iface=os.environ.get("XLAB_WOL_INTERFACE","br-lan"),known="/etc/xlab-router-wake/known_hosts",key="/etc/xlab-router-wake/id_ed25519")
                 wake(d)
                 self.send_response(204)
                 self.end_headers()
                 return
             if route == "/api/wake/config/status":
-                self.reply({"draft":public(load(DRAFT)) if DRAFT.exists() else None,"active":public(load(ACTIVE)) if ACTIVE.exists() else None})
+                self.reply({
+                    "draft": public(load(self.draft)) if self.draft.exists() else None,
+                    "active": public(load(self.active)) if self.active.exists() else None,
+                    # other TVs whose router key can be reused for this one
+                    "reusable": sorted(d for d in wakeable() if d != self.target),
+                })
             elif route == "/api/wake/config/reset":
-                DRAFT.unlink(missing_ok=True)
+                self.draft.unlink(missing_ok=True)
                 self.reply({"ok":True})
             elif route == "/api/wake/config/prepare":
                 n = int(self.headers.get("Content-Length","0"))
                 if not 0 < n <= 32768:
                     raise ValueError()
                 payload = json.loads(self.rfile.read(n))
-                d = validate(payload)
                 folder = Path(tempfile.mkdtemp(dir=STATE))
                 key = str(folder/"key")
                 known = str(folder/"known_hosts")
+                reuse = payload.get("reuseFrom")
+                if reuse:
+                    # Same router: copy another TV's tested key and host pin,
+                    # keep this TV's own MAC and interface.
+                    if reuse not in wakeable() or reuse == self.target:
+                        raise ValueError()
+                    src = load(config_paths(reuse)[0])
+                    d = validate(dict(host=src["host"], pin=src["pin"], mac=payload.get("mac", ""),
+                                      iface=payload.get("iface") or src["iface"]))
+                    for a_, b_ in ((src["key"], key), (src["known"], known)):
+                        fd = os.open(b_, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                        with os.fdopen(fd, "w") as f:
+                            f.write(Path(a_).read_text())
+                    pub = src.get("public") or run(["/usr/bin/ssh-keygen","-y","-P","","-f",key]).strip()
+                    d.update(key=key, known=known, tested=False, public=pub)
+                    write(self.draft, d)
+                    self.reply(public(d))
+                    return
+                d = validate(payload)
                 scan = run(["/usr/bin/ssh-keyscan","-T","5","-t","ed25519",d["host"]])
                 Path(known).write_text(scan)
                 fingerprint = run(["/usr/bin/ssh-keygen","-lf",known]).split()[1]
@@ -225,26 +218,27 @@ class Handler(BaseHTTPRequestHandler):
                     run(["/usr/bin/ssh-keygen","-q","-t","ed25519","-N","","-f",key])
                     pub = Path(key+".pub").read_text().strip()
                 d.update(key=key,known=known,tested=False,public='command="/usr/bin/etherwake -b -i '+d["iface"]+' '+d["mac"]+'",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty '+pub)
-                write(DRAFT,d)
+                write(self.draft,d)
                 self.reply(public(d))
             elif route == "/api/wake/config/test":
-                d = load(DRAFT)
+                d = load(self.draft)
                 d["tested"] = False
-                write(DRAFT,d)
+                write(self.draft,d)
                 wake(d)
                 d["tested"] = True
-                write(DRAFT,d)
+                write(self.draft,d)
                 self.reply(public(d))
             elif route == "/api/wake/config/save":
-                d = load(DRAFT)
+                d = load(self.draft)
                 if not d["tested"]:
                     raise ValueError()
-                write(ACTIVE,d)
-                DRAFT.unlink()
+                write(self.active,d)
+                self.draft.unlink()
                 self.reply({"ok":True})
             else:
                 self.reply({"error":"Not found"},404)
         except Exception:
             self.reply({"error":"Operation failed. Verify router address, host fingerprint, authorized key and wake command."},400)
 
+migrate_shared_setup()
 ThreadingHTTPServer(("127.0.0.1",8766),Handler).serve_forever()
