@@ -30,7 +30,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Existing deployments must add XLAB_HTPC_HOST before updating. The wake-state volume retains saved configuration and SSH credentials. Never use docker compose down -v unless intentionally deleting them.
+Set `XLAB_HTPC_HOST` for a single TV, or set `XLAB_DEVICES` for [multiple TVs](../README.md#add-a-second-tv). When using the registry, `XLAB_WAKE_DEVICE` links the existing wake configuration to one registered TV. Leave it unset if you do not use Wake-on-LAN. The wake-state volume retains saved configuration and SSH credentials. Never use docker compose down -v unless intentionally deleting them.
 
 ## Network security
 
@@ -62,6 +62,8 @@ route {
     }
 }
 ```
+
+The catch-all proxy also forwards `/api/devices` and each TV’s `/d/<id>/api/*` and `/d/<id>/ws/*` paths. Preserve these paths when forwarding to nginx.
 
 Validate and reload Caddy. Confirm unauthorized clients are rejected, including clients with unauthorized certificates. WebSockets are proxied automatically.
 

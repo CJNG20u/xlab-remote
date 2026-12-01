@@ -1,7 +1,7 @@
 name: Validate remote
 on:
   push:
-    branches: [feature/remote-power-apps]
+    branches: [main, feature/remote-power-apps]
   pull_request:
 jobs:
   validate:
@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - run: npm install --no-audit --no-fund
       - run: npm run lint
       - run: npm run build
@@ -18,3 +18,15 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m compileall -q server
+
+  gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install aiohttp
+      - run: sudo apt-get update && sudo apt-get install -y tmux ripgrep
+      - run: bash tests/gateway-smoke.sh

@@ -130,6 +130,20 @@ Phone -> HTTPS / mTLS reverse proxy -> private Docker gateway
 
 See [Docker and Wake-on-LAN deployment](deploy/wake-on-lan.md) for configuration, firewall restrictions, Caddy routing, key setup, updates and verification.
 
+### Add a second TV
+
+1. Install xlab-remote on the second TV from its Plasma session, following [Install xlab-remote](#install-xlab-remote). Check that the gateway can reach `http://<second-tv-ip>:8765/api/health`. Allow the gateway's source address in both TVs' firewalls and `XLAB_ALLOW_FROM`.
+2. On the Docker gateway, add both TVs to its local `.env`. Give each TV a stable, unique ID and replace the example addresses with backend addresses the gateway can reach.
+
+   ```ini
+   XLAB_DEVICES='[{"id":"living","name":"Living Room","url":"http://living-tv.example:8765"},{"id":"bedroom","name":"Bedroom","url":"http://bedroom-tv.example:8765"}]'
+   ```
+
+3. In the gateway checkout, run `docker compose up -d --build` to rebuild and load the registry. If Caddy still points directly at the first TV, point it at the gateway and reload it using the [gateway Caddy configuration](deploy/wake-on-lan.md#caddy). Keep the existing HTTPS hostname and mTLS configuration.
+4. Open the same installed PWA and tap the TV name in the top bar. The dot beside each TV shows whether its backend is reachable. The app remembers the last selection and each TV's terminal session separately.
+
+With `XLAB_DEVICES` unset, the gateway still uses `XLAB_HTPC_HOST` and `XLAB_HTPC_PORT`. A direct single-TV install needs no registry. If you use the gateway's Wake-on-LAN wizard, set `XLAB_WAKE_DEVICE=living` (using the ID of the TV whose MAC is saved in the wizard). The gateway retains one saved wake target.
+
 ## Upgrade
 
 From your phone: **Settings → Updates → Update now**. With **Auto-update** on (the default), the HTPC checks GitHub every 10 minutes and installs anything new pushed to `main` by itself. The app reloads when it's done.
