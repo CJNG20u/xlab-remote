@@ -30,7 +30,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Set `XLAB_HTPC_HOST` for a single TV, or set `XLAB_DEVICES` for [multiple TVs](../README.md#add-a-second-tv). When using the registry, `XLAB_WAKE_DEVICE` links the existing wake configuration to one registered TV. Leave it unset if you do not use Wake-on-LAN. The wake-state volume retains saved configuration and SSH credentials. Never use docker compose down -v unless intentionally deleting them.
+Set `XLAB_HTPC_HOST` for a single TV, or set `XLAB_DEVICES` for [multiple TVs](../README.md#add-another-tv). Wake-on-LAN is set up per TV in the app (see [Waking more than one TV](#waking-more-than-one-tv)); `XLAB_WAKE_DEVICE` is only needed to move an older single setup to a TV. The wake-state volume retains saved configuration and SSH credentials. Never use docker compose down -v unless intentionally deleting them.
 
 ## Network security
 
