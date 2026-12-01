@@ -1261,6 +1261,7 @@ async def health(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "ok": True,
+            "hostname": socket.gethostname(),
             "uinput": ctl.vi.ok,
             "uinputError": ctl.vi.error or None,
             "wlClipboard": bool(shutil.which("wl-copy")),
@@ -1309,6 +1310,11 @@ def build_app() -> web.Application:
 
         app.router.add_get("/ws/control", control.ws_handler)
         app.router.add_get("/api/health", health)
+
+        async def no_registry(request: web.Request) -> web.Response:
+            raise web.HTTPNotFound()
+
+        app.router.add_get("/api/devices", no_registry)
         app.router.add_route("*", "/api/{tail:.*}", logged_out)
         app.router.add_get("/ws/{tail:.*}", logged_out)
         app.router.add_get("/{tail:.*}", spa)

@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/* && useradd --system --uid 10001 --create-home xlab-wake && install -d -m 0700 -o xlab-wake -g xlab-wake /var/lib/xlab-router-wake
-COPY server/router_wake.py /app/router_wake.py
+COPY server/router_wake.py deploy/gateway_devices.py /app/
 USER xlab-wake
 ENV PYTHONUNBUFFERED=1
 CMD ["python3", "/app/router_wake.py"]

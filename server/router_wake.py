@@ -1,7 +1,17 @@
 """Loopback-only VPS wake service; Caddy must authenticate every route."""
 import os, re, subprocess, hmac, json, ipaddress, tempfile, secrets
 from pathlib import Path
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
+
+DEVICES = {}
+WAKE_DEVICE = ""
+if os.environ.get("XLAB_DEVICES", "").strip():
+    from gateway_devices import device_status, load_devices
+
+    DEVICES, WAKE_DEVICE = load_devices()
+
+WAKE_LOCK = Lock()
 
 TOKEN = os.environ["XLAB_WOL_TOKEN"]
 if len(TOKEN) < 32:
@@ -44,16 +54,31 @@ def public(d):
     return {k:d[k] for k in ("host","mac","iface","pin","public","tested")}
 
 class Handler(BaseHTTPRequestHandler):
-    def reply(self, data, status=200):
+    def reply(self, data, status=200, headers=None):
         self.send_response(status)
         self.send_header("Content-Type","application/json")
         self.send_header("Cache-Control","no-store")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(json.dumps(data).encode())
+    def do_GET(self):
+        if self.path == "/api/devices" and DEVICES:
+            self.reply(device_status(DEVICES), headers={"X-XLAB-Wake-Device": WAKE_DEVICE})
+        else:
+            self.reply({"error": "Not found"}, 404)
+
     def do_POST(self):
         if not hmac.compare_digest(self.headers.get("Authorization",""), "Bearer "+TOKEN):
             self.reply({"error":"Forbidden"},403)
             return
+        if DEVICES and (not WAKE_DEVICE or self.headers.get("X-XLAB-Wake-Device") != WAKE_DEVICE):
+            self.reply({"error": "Wake is unavailable for this device"}, 403)
+            return
+        with WAKE_LOCK:
+            self.handle_wake()
+
+    def handle_wake(self):
         try:
             route = self.path
             if route == "/api/wake":
@@ -117,4 +142,4 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self.reply({"error":"Operation failed. Verify router address, host fingerprint, authorized key and wake command."},400)
 
-HTTPServer(("127.0.0.1",8766),Handler).serve_forever()
+ThreadingHTTPServer(("127.0.0.1",8766),Handler).serve_forever()
