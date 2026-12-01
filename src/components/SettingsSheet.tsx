@@ -5,11 +5,15 @@ import type { AppSettings } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { DEFAULT_SETTINGS } from '../utils/storage';
 import { WakeSetup } from './WakeSetup';
+import { DeviceWake } from './DeviceWake';
 import { UpdateSection } from './UpdateSection';
 
 interface SettingsSheetProps {
   deviceId?: string;
   canWake: boolean;
+  /** TV whose router setup the others share (null = no wake gateway) */
+  wakeRouterDevice?: string | null;
+  wakeRouterName?: string;
   isOpen: boolean;
   settings: AppSettings;
   onUpdateSettings: (next: AppSettings) => void;
@@ -20,6 +24,8 @@ interface SettingsSheetProps {
 export function SettingsSheet({
   deviceId,
   canWake,
+  wakeRouterDevice,
+  wakeRouterName,
   isOpen,
   settings,
   onUpdateSettings,
@@ -304,6 +310,9 @@ export function SettingsSheet({
 
           <UpdateSection backendUrl={settings.backendUrl} />
           {canWake && <WakeSetup deviceId={deviceId} />}
+          {!canWake && deviceId && wakeRouterDevice && (
+            <DeviceWake deviceId={deviceId} routerDeviceName={wakeRouterName} />
+          )}
 
           {/* PWA Install Action */}
           {!isInstalled && (isInstallable || isIOS) && (
