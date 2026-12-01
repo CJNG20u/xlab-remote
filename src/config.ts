@@ -6,6 +6,14 @@
  */
 export const DEFAULT_BACKEND_URL = '';
 
+export const DEVICE_REGISTRY_URL = '/api/devices';
+export const GATEWAY_WAKE_URL = '/api/wake';
+export const WAKE_DEVICE_HEADER = 'X-XLAB-Wake-Device';
+
+export function getDeviceBase(deviceId: string | undefined, backendUrl: string): string {
+  return deviceId ? `/d/${encodeURIComponent(deviceId)}` : backendUrl;
+}
+
 export function normalizeBaseUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';

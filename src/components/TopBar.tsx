@@ -1,10 +1,11 @@
-import { Settings } from 'lucide-react';
+import { ChevronDown, Settings } from 'lucide-react';
 import type { ConnectionState } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 
 interface TopBarProps {
   deviceName: string;
   connectionState: ConnectionState;
+  onOpenDevices?: () => void;
   onOpenSettings: () => void;
   onReconnect: () => void;
 }
@@ -33,6 +34,7 @@ const STATE_CONFIG: Record<
 export function TopBar({
   deviceName,
   connectionState,
+  onOpenDevices,
   onOpenSettings,
   onReconnect,
 }: TopBarProps) {
@@ -41,9 +43,24 @@ export function TopBar({
   return (
     <header className="sticky top-0 z-30 shrink-0 h-14 px-4 bg-[#090A0D]/90 backdrop-blur-md border-b border-white/[0.06] flex items-center justify-between gap-4">
       <div className="min-w-0 flex items-center gap-3">
-        <span className="text-[15px] font-semibold tracking-tight text-[#F2F4F8] truncate max-w-[160px] sm:max-w-[260px]">
-          {deviceName}
-        </span>
+        {onOpenDevices ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => {
+              triggerHaptic(10);
+              onOpenDevices();
+            }}
+            className="flex min-w-0 min-h-11 items-center gap-2 rounded-xl text-[15px] font-semibold"
+          >
+            <span className="truncate">{deviceName}</span>
+            <ChevronDown className="w-4 h-4 shrink-0 text-[#9AA3B5]" aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="text-[15px] font-semibold tracking-tight text-[#F2F4F8] truncate max-w-[160px] sm:max-w-[260px]">
+            {deviceName}
+          </span>
+        )}
       </div>
 
       <div className="flex items-center gap-2 shrink-0">

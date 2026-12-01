@@ -8,6 +8,8 @@ import { WakeSetup } from './WakeSetup';
 import { UpdateSection } from './UpdateSection';
 
 interface SettingsSheetProps {
+  deviceId?: string;
+  canWake: boolean;
   isOpen: boolean;
   settings: AppSettings;
   onUpdateSettings: (next: AppSettings) => void;
@@ -16,6 +18,8 @@ interface SettingsSheetProps {
 }
 
 export function SettingsSheet({
+  deviceId,
+  canWake,
   isOpen,
   settings,
   onUpdateSettings,
@@ -70,38 +74,37 @@ export function SettingsSheet({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-          {/* Backend URL */}
-          <div className="space-y-2">
-            <label htmlFor="backend-url-input" className="block text-sm font-medium text-[#D8DEE9]">
-              Backend URL
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="backend-url-input"
-                type="url"
-                value={urlDraft}
-                onChange={(e) => setUrlDraft(e.target.value)}
-                placeholder="Same origin (relative)"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                className="flex-1 min-w-0 h-12 px-3.5 rounded-xl bg-[#0B0C10] border border-white/[0.1] text-sm text-white placeholder-[#5B6373] font-mono-tabular focus:outline-none focus:border-[#4F8EF7]"
-              />
-              <button
-                type="button"
-                onClick={handleSaveUrl}
-                className="min-h-[48px] px-4 rounded-xl bg-[#4F8EF7] text-white text-sm font-medium hover:bg-[#3F7FE8] active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <RefreshCw className="w-4 h-4" />
-                Apply
-              </button>
+          {!deviceId && (
+            <div className="space-y-2">
+              <label htmlFor="backend-url-input" className="block text-sm font-medium text-[#D8DEE9]">
+                Backend URL
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="backend-url-input"
+                  type="url"
+                  value={urlDraft}
+                  onChange={(e) => setUrlDraft(e.target.value)}
+                  placeholder="Same origin (relative)"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="flex-1 min-w-0 h-12 px-3.5 rounded-xl bg-[#0B0C10] border border-white/[0.1] text-sm text-white placeholder-[#5B6373] font-mono-tabular focus:outline-none focus:border-[#4F8EF7]"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveUrl}
+                  className="min-h-[48px] px-4 rounded-xl bg-[#4F8EF7] text-white text-sm font-medium hover:bg-[#3F7FE8] active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Apply
+                </button>
+              </div>
+              <p className="text-xs text-[#7B8496]">
+                Leave empty to use relative URLs on the current origin (recommended behind Caddy).
+              </p>
             </div>
-            <p className="text-xs text-[#7B8496]">
-              Leave empty to use relative URLs on the current origin (recommended behind Caddy).
-            </p>
-          </div>
-
-          <div className="h-px bg-white/[0.06]" />
+          )}
 
           {/* Haptics & Natural Scrolling toggles */}
           <div className="space-y-3">
@@ -300,7 +303,7 @@ export function SettingsSheet({
           <div className="h-px bg-white/[0.06]" />
 
           <UpdateSection backendUrl={settings.backendUrl} />
-          <WakeSetup />
+          {canWake && <WakeSetup deviceId={deviceId} />}
 
           {/* PWA Install Action */}
           {!isInstalled && (isInstallable || isIOS) && (

@@ -73,3 +73,10 @@ export interface TerminalSnippet {
   label: string;
   command: string;
 }
+
+export interface Device {
+  id: string;
+  name: string;
+  online: boolean;
+  hostname: string | null;
+}

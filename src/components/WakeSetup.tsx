@@ -1,7 +1,8 @@
+import { GATEWAY_WAKE_URL, WAKE_DEVICE_HEADER } from '../config';
 import { useState } from 'react';
 
 type Draft = {host:string; mac:string; iface:string; pin:string; public:string; tested:boolean};
-export function WakeSetup() {
+export function WakeSetup({ deviceId }: { deviceId?: string }) {
   const [editing,setEditing] = useState(false);
   const [host,setHost] = useState('');
   const [mac,setMac] = useState('');
@@ -12,7 +13,12 @@ export function WakeSetup() {
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
   async function api(action:string, body?:object) {
-    const res = await fetch('/api/wake'+(action ? '/config/'+action : ''), {method:'POST',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body || {})});
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (deviceId) headers.set(WAKE_DEVICE_HEADER, deviceId);
+    const res = await fetch(GATEWAY_WAKE_URL+'/config/'+action, {
+      method: 'POST', credentials: 'same-origin', redirect: 'error', headers,
+      body: JSON.stringify(body || {}),
+    });
     if (res.status===204) return {};
     const type = res.headers.get('content-type') || '';
     if (!type.includes('application/json')) {

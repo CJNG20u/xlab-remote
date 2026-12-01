@@ -29,6 +29,7 @@ import { DEFAULT_PC_6ROW_LAYOUT, DEFAULT_QUICK_BAR_ITEMS } from '../keyboard/lay
 import { QuickBar } from '../keyboard/QuickBar';
 
 interface TerminalTabProps {
+  deviceId?: string;
   settings: AppSettings;
   onUpdateSettings: (next: AppSettings) => void;
 }
@@ -57,7 +58,7 @@ function readBufferLines(term: Terminal): string[] {
   return lines;
 }
 
-export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
+export function TerminalTab({ deviceId, settings, onUpdateSettings }: TerminalTabProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -66,7 +67,7 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
   const retryCountRef = useRef(0);
   const unmountedRef = useRef(false);
 
-  const [sessionId, setSessionId] = useState<string>(() => loadTerminalSession());
+  const [sessionId, setSessionId] = useState<string>(() => loadTerminalSession(deviceId));
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
 
@@ -354,11 +355,10 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
     });
     ro.observe(container);
 
-    // Initial fit + WS connect
+    // Initial fit
     window.requestAnimationFrame(() => {
       fitTerminal();
     });
-    connectTerminalWs(sessionIdRef.current);
 
     return () => {
       unmountedRef.current = true;
@@ -381,9 +381,9 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
       termRef.current = null;
       fitAddonRef.current = null;
     };
-  }, [applyStickyModifiersAndSend, connectTerminalWs, fitTerminal, sendResizeFrame]);
+  }, [applyStickyModifiersAndSend, fitTerminal, sendResizeFrame]);
 
-  // Reconnect if backendUrl changes in Settings
+  // Connect on mount and when backendUrl changes in Settings
   useEffect(() => {
     if (termRef.current) {
       retryCountRef.current = 0;
@@ -879,7 +879,8 @@ export function TerminalTab({ settings, onUpdateSettings }: TerminalTabProps) {
         typeof data.session === 'string' && data.session.trim()
           ? data.session.trim()
           : `session-${Date.now()}`;
-      saveTerminalSession(newSession);
+      if (unmountedRef.current) return;
+      saveTerminalSession(newSession, deviceId);
       setSessionId(newSession);
       sessionIdRef.current = newSession;
       lastCommandLineRef.current = null;

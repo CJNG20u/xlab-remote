@@ -108,6 +108,7 @@ export function StoreTab({ backendUrl }: StoreTabProps) {
   const [toast, setToast] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
   const activeJobsRef = useRef(0);
+  const activeRef = useRef(false);
 
   const api = useCallback((path: string) => getApiUrl(path, backendUrl), [backendUrl]);
 
@@ -187,6 +188,7 @@ export function StoreTab({ backendUrl }: StoreTabProps) {
     try {
       const res = await fetch(api('/api/store/jobs'), { cache: 'no-store' });
       const data = await res.json();
+      if (!activeRef.current) return;
       const rows: JobRow[] = Array.isArray(data.jobs) ? data.jobs : [];
       const map: Record<string, JobRow> = {};
       for (const r of rows) map[r.appId] = r;
@@ -214,6 +216,7 @@ export function StoreTab({ backendUrl }: StoreTabProps) {
   }, [api, loadFeatured, loadInstalled, showToast]);
 
   const startPolling = useCallback(() => {
+    if (!activeRef.current) return;
     activeJobsRef.current = Math.max(activeJobsRef.current, 1);
     if (pollRef.current === null) {
       pollRef.current = window.setInterval(() => void pollJobs(), 1500);
@@ -222,11 +225,14 @@ export function StoreTab({ backendUrl }: StoreTabProps) {
   }, [pollJobs]);
 
   useEffect(() => {
+    activeRef.current = true;
     void pollJobs().then(() => {
       if (activeJobsRef.current > 0) startPolling();
     });
     return () => {
+      activeRef.current = false;
       if (pollRef.current !== null) window.clearInterval(pollRef.current);
+      pollRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

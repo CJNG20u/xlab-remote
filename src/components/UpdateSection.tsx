@@ -26,6 +26,8 @@ export function UpdateSection({ backendUrl }: UpdateSectionProps) {
   const [showLog, setShowLog] = useState(false);
   const startedFromRef = useRef<string | null>(null);
   const pollRef = useRef<number | null>(null);
+  const reloadRef = useRef<number | undefined>(undefined);
+  const activeRef = useRef(false);
 
   const fetchInfo = useCallback(
     async (check: boolean): Promise<UpdateInfo | null> => {
@@ -53,20 +55,26 @@ export function UpdateSection({ backendUrl }: UpdateSectionProps) {
   };
 
   useEffect(() => {
+    activeRef.current = true;
     setChecking(true);
     void fetchInfo(true).then((d) => {
       setChecking(false);
       if (!d) setError('Backend not reachable');
     });
-    return stopPolling;
+    return () => {
+      activeRef.current = false;
+      stopPolling();
+      window.clearTimeout(reloadRef.current);
+    };
   }, [fetchInfo]);
 
   const startPolling = () => {
+    if (!activeRef.current) return;
     stopPolling();
     pollRef.current = window.setInterval(async () => {
       // The backend restarts at the end, so failed polls are expected for a moment.
       const d = await fetchInfo(false);
-      if (!d) return;
+      if (!d || !activeRef.current) return;
       if (d.state === 'failed') {
         stopPolling();
         setUpdating(false);
@@ -75,7 +83,7 @@ export function UpdateSection({ backendUrl }: UpdateSectionProps) {
       } else if (d.state === 'done' && d.current !== startedFromRef.current) {
         stopPolling();
         triggerHaptic(18);
-        window.setTimeout(() => window.location.reload(), 1200);
+        reloadRef.current = window.setTimeout(() => window.location.reload(), 1200);
       } else if (d.state === 'done' && d.behind === 0) {
         stopPolling();
         setUpdating(false);

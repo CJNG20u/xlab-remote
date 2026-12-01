@@ -125,11 +125,15 @@ export function saveSnippets(snippets: TerminalSnippet[]): void {
   }
 }
 
-export function loadTerminalSession(): string {
-  const saved = safeGetItem(TERMINAL_SESSION_KEY);
+function terminalSessionKey(deviceId?: string): string {
+  return deviceId ? `${TERMINAL_SESSION_KEY}:${deviceId}` : TERMINAL_SESSION_KEY;
+}
+
+export function loadTerminalSession(deviceId?: string): string {
+  const saved = safeGetItem(terminalSessionKey(deviceId));
   return saved && saved.trim() ? saved.trim() : 'main';
 }
 
-export function saveTerminalSession(sessionId: string): void {
-  safeSetItem(TERMINAL_SESSION_KEY, sessionId || 'main');
+export function saveTerminalSession(sessionId: string, deviceId?: string): void {
+  safeSetItem(terminalSessionKey(deviceId), sessionId || 'main');
 }
