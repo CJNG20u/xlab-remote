@@ -15,7 +15,8 @@ export function WakeSetup({ deviceId }: { deviceId?: string }) {
   async function api(action:string, body?:object) {
     const headers = new Headers({ 'Content-Type': 'application/json' });
     if (deviceId) headers.set(WAKE_DEVICE_HEADER, deviceId);
-    const res = await fetch(GATEWAY_WAKE_URL+'/config/'+action, {
+    // '' = the wake itself (/api/wake); anything else is a config step
+    const res = await fetch(GATEWAY_WAKE_URL+(action ? '/config/'+action : ''), {
       method: 'POST', credentials: 'same-origin', redirect: 'error', headers,
       body: JSON.stringify(body || {}),
     });
