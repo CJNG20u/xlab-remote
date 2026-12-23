@@ -984,6 +984,18 @@ async def terminal_new(request: web.Request) -> web.Response:
     return web.json_response({"session": sid})
 
 
+async def terminal_history(request: web.Request) -> web.Response:
+    """Full scrollback as text, including output from before the phone (re)connected."""
+    sid = session_name(request.query.get("session"))
+    # -J joins wrapped lines back together, -S - starts at the oldest line.
+    code, out = await run(
+        tmux_base() + ["capture-pane", "-p", "-J", "-S", "-", "-t", f"=xlab-{sid}:"]
+    )
+    if code != 0:
+        return json_error(404, "terminal session not found")
+    return web.json_response({"text": out})
+
+
 async def terminal_ws(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=8 * 1024 * 1024)
     await ws.prepare(request)
@@ -1342,6 +1354,7 @@ def build_app() -> web.Application:
     app.router.add_post("/api/files/delete", files_delete)
     app.router.add_post("/api/files/open", files_open)
     app.router.add_post("/api/terminal/new", terminal_new)
+    app.router.add_get("/api/terminal/history", terminal_history)
     app.router.add_get("/api/update", update_get_h)
     app.router.add_post("/api/update", update_post_h)
     app.router.add_post("/api/update/auto", update_auto_h)

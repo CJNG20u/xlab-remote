@@ -23,6 +23,7 @@ import {
   saveSnippets,
   saveTerminalSession,
 } from '../utils/storage';
+import { lastCommandOutputs } from '../utils/terminalOutput';
 import { SnippetsSheet } from './terminal/SnippetsSheet';
 import { DevKeyboard } from '../keyboard/DevKeyboard';
 import { DEFAULT_PC_6ROW_LAYOUT, DEFAULT_QUICK_BAR_ITEMS } from '../keyboard/layouts';
@@ -494,6 +495,42 @@ export function TerminalTab({ deviceId, settings, onUpdateSettings }: TerminalTa
     try {
       await navigator.clipboard.writeText(outputText);
       showToast('Copied');
+    } catch {
+      showToast('Copy failed');
+    }
+  };
+
+  const handleCopyLastThree = async () => {
+    const term = termRef.current;
+    if (!term) return;
+    triggerHaptic(12);
+
+    // Ask the TV for the whole scrollback: after a reconnect the phone only has
+    // the current screen. Fall back to the phone's copy (offline or older agent).
+    let lines: string[];
+    try {
+      const res = await fetch(
+        getApiUrl(
+          `/api/terminal/history?session=${encodeURIComponent(sessionIdRef.current)}`,
+          settings.backendUrl,
+        ),
+        { cache: 'no-store', signal: AbortSignal.timeout(3000) },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { text: string };
+      lines = data.text.split('\n');
+    } catch {
+      lines = readBufferLines(term);
+    }
+
+    const text = lastCommandOutputs(lines, 3);
+    if (!text) {
+      showToast('No command output found');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Copied last 3 outputs');
     } catch {
       showToast('Copy failed');
     }
@@ -1029,6 +1066,16 @@ export function TerminalTab({ deviceId, settings, onUpdateSettings }: TerminalTa
           >
             <ClipboardCopy className="w-3.5 h-3.5" />
             <span>Copy last</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyLastThree()}
+            className="min-h-[38px] px-2.5 rounded-xl bg-[#161922] border border-white/[0.07] text-xs font-medium text-[#D8DEE9] hover:bg-[#1E232E] flex items-center gap-1 whitespace-nowrap"
+            title="Copy the last three commands and their output"
+          >
+            <ClipboardCopy className="w-3.5 h-3.5" />
+            <span>Copy last 3</span>
           </button>
 
           <div className="flex items-center rounded-xl bg-[#161922] border border-white/[0.07] overflow-hidden">

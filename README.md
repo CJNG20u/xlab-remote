@@ -28,7 +28,7 @@ xlab-remote turns your phone into a remote for one or more home theater PCs runn
 - **Files**: browse, upload, download, rename, delete, and open files on the TV.
 - **Multi-TV**: pick a TV from the top bar; each shows a green (online) or red (offline) dot. Terminal sessions and settings are kept per TV.
 - **Wake-on-LAN**: Power On for every TV through your OpenWrt router, set up from the app.
-- **Terminal**: a real shell on the HTPC that keeps running when your phone disconnects (tmux under the hood), with Android copy and paste.
+- **Terminal**: a real shell on the HTPC that keeps running when your phone disconnects (tmux under the hood), with Android copy and paste. **Copy last** copies the newest command's output, **Copy last 3** the last three commands with their output.
   It has the same built-in Dev keyboard as xlab-bash (big keys, sticky Ctrl/Alt/Shift, 123 and #+= pages, hold-to-repeat, swipe the space bar to move the cursor) with a quick bar and snippets row above it, so the Android keyboard never gets in the way. Switch between Dev, Phone and Hidden from the terminal toolbar or in Settings.
 
 ## How it works

@@ -37,6 +37,8 @@ async def check_tv(client, prefix, directory):
         session = (await response.json())["session"]
     async with client.ws_connect(prefix + "/ws/terminal", params={"session": session}) as terminal:
         assert await terminal.receive_str(timeout=5)
+        history = await require_status(client, prefix + "/api/terminal/history", 200, params={"session": session})
+        assert b'"text"' in history
 
 
 async def main(directory, mode):
